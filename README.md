@@ -9,9 +9,6 @@ can look at and operate. Lay out the rooms in a drag-and-drop editor — walls, 
 windows, furniture, labels — attach your entities to it, and then watch and control
 lights, covers, switches and sensors right where they sit, flat in 2D or raised in 3D.
 
-The card registers as `home-plan-card`. Dashboards written for the original
-`easy-floorplan-card` keep working — that element name is still registered as an alias.
-
 <a href="https://buymeacoffee.com/midas_euro" target="_blank">
   <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important; width: 217px !important;" >
 </a>
