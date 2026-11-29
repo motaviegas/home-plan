@@ -1,14 +1,18 @@
-# Easy Floorplan
+# Home Plan
 
 [![hacs][hacs-badge]][hacs-url]
 [![release][release-badge]][release-url]
 [![license][license-badge]](LICENSE)
 
-A Home Assistant Lovelace card for building an interactive floorplan with a visual
-drag-and-drop editor. Draw walls, place furniture and connect your devices to see
-and control your home in 2D or 3D.
+Home Plan is a Lovelace card for Home Assistant that turns your home into a plan you
+can look at and operate. Lay out the rooms in a drag-and-drop editor — walls, doors,
+windows, furniture, labels — attach your entities to it, and then watch and control
+lights, covers, switches and sensors right where they sit, flat in 2D or raised in 3D.
 
-<a href="https://www.buymeacoffee.com/nicosandller" target="_blank">
+The card still registers as `easy-floorplan-card` and is listed as **Easy Floorplan**
+inside Home Assistant until the rename ships.
+
+<a href="https://buymeacoffee.com/midas_euro" target="_blank">
   <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important; width: 217px !important;" >
 </a>
 
@@ -16,63 +20,73 @@ and control your home in 2D or 3D.
 
 <a name="what-you-can-end-up-with"></a>
 
-https://github.com/user-attachments/assets/ee1d5fb9-e40e-43af-a748-70698e2e455e
-
 ## Features
 
-- **Trace a plan** — load a PDF or image in the editor, calibrate its scale and trace walls over it. See [Tracing over an existing plan](docs/editor.md#tracing-over-an-existing-plan).
-
-- **Visual editing** — draw walls, snap doors and windows into place, and arrange
-  furniture, text and devices with undo/redo, copy/paste and position locking.
-  Room edges can mix wall, divider and open segments, and adjoining rooms can be
-  joined with a Shift-click. See [Areas](docs/elements.md#areas).
-- **Plan check** — the editor flags wall ends that nearly meet and walls drawn on top of each other, with one-click Join / Remove / Trim. See [Plan check](docs/editor.md#plan-check).
-- **Live devices** — control lights and switches, show sensor readings, and follow
-  doors, windows, shutters, awnings and curtains as they open and close. Device
-  labels can sit on any side, or [pick the clearest one](docs/elements.md#devices) (`labelPosition: auto`).
-- **Readings in the badge** — a value badge shows the reading inside the circle, rounded
-  to fit; set `badgeDecimals` to keep decimals (`18.4°`) or follow the entity's display
+- **Trace what you already have** — load a PDF or a photo of your plan, set its scale,
+  and draw the walls over it. See
+  [Tracing over an existing plan](docs/editor.md#tracing-over-an-existing-plan).
+- **Draw and arrange** — walls, doors snapped into place, windows, furniture, text and
+  devices, with undo/redo, copy/paste and position locking. A room edge can be a wall,
+  a divider or simply open, and Shift-click joins two adjoining rooms. See
+  [Areas](docs/elements.md#areas).
+- **Plan check** — the editor points out wall ends that almost meet and walls lying on
+  top of each other, with one-click Join / Remove / Trim. See
+  [Plan check](docs/editor.md#plan-check).
+- **Your devices, live** — operate lights and switches, read sensors, and follow doors,
+  windows, shutters, awnings and curtains as they move. Labels can sit on any side of an
+  element, or [pick the clearest side](docs/elements.md#devices) for you
+  (`labelPosition: auto`).
+- **Readings inside the badge** — the value shows in the circle, rounded to fit; set
+  `badgeDecimals` to keep decimals (`18.4°`) or follow the entity's own display
   precision. See [Item (device)](docs/configuration.md#item-device).
-- **Fill-level icons** — a badge's icon fills with its reading, so a drop shows humidity
-  and a battery its charge. See [Devices](docs/elements.md#devices) (`fill`).
-- **Lighting** — colored light from your lamps and spots, day/night dimming, sunlight,
-  moonlight and ambient daylight, with sunlight at the sun's real height on
+- **Fill-level icons** — the badge icon fills according to its reading, so a drop shows
+  humidity and a battery its charge. See [Devices](docs/elements.md#devices) (`fill`).
+- **Light** — coloured light from lamps and spots, day/night dimming, sunlight,
+  moonlight and ambient daylight, with the sun at its real height on
   [vertical sections](docs/lighting.md#sunlight-on-a-section).
-- **Rooms and presence** — zoom into rooms, link Home Assistant areas, show
-  presence ripples and track positions from distance sensors.
-- **Profile pictures** — show a person's Home Assistant picture in their badge
-  (`badgeContent: picture`), clipped to the badge shape. See [Profile pictures](docs/elements.md#profile-pictures).
-- **Zoom and pan** — opt-in +/− buttons that hold a zoom level, and dragging the
-  plan around while zoomed, with a mouse or one finger (`zoomControls`). See
+- **Rooms and presence** — zoom into a room, connect it to a Home Assistant area, show
+  presence ripples and follow positions reported by distance sensors.
+- **Profile pictures** — a person's Home Assistant picture can fill their badge
+  (`badgeContent: picture`), clipped to the badge shape. See
+  [Profile pictures](docs/elements.md#profile-pictures).
+- **Zoom and pan** — optional +/− buttons that keep a zoom level, and a plan you can
+  drag around while zoomed, with a mouse or one finger (`zoomControls`). See
   [Zoom buttons and dragging](docs/appearance.md#zoom-buttons-and-dragging).
-- **Multiple floors** — switch between floors or navigate with a staircase.
-- **Floor summaries** — aggregated floor badges (temp, humidity, presence, lights, windows) directly in the switcher.
-- **Spatial telemetry callouts** — floating HUD info-panels with SVG leader lines anchored to rooms, furniture, roofs or coordinates in 2D and 3D.
-- **Furniture actions** — give a piece a tap, hold or double-tap action. A round
-  action icon marks it, or set `showIcon: false` to make the drawing itself the
+- **Several floors** — move between floors, or walk up a staircase.
+- **Floor summaries** — badges in the floor switcher aggregating temperature, humidity,
+  presence, lights and windows.
+- **Callout info-panels** — floating HUD panels with SVG leader lines anchored to a room,
+  a piece of furniture, a roof or a coordinate, in 2D and 3D.
+- **Actions on furniture** — give a piece a tap, hold or double-tap action. A round icon
+  marks it as pressable, or set `showIcon: false` and the drawing itself becomes the
   button. See [actions on furniture](docs/behavior.md#actions-on-furniture).
-- **2D and 3D views** — display the same plan flat or with raised walls and furniture.
-- **[3D furniture models](docs/appearance.md#detailed-3d-furniture)** — 35 opt-in detailed furniture models in the isometric view (`furniture3d`), with an optional separate furniture cut height.
-- **Window sill height** — draw floor-to-ceiling or high windows in 3D with `sill`. See [Configuration](docs/configuration.md#opening-door--window--skylight--passage).
-- **Tilt-and-turn windows** — tell tilted from swung open with a second sensor (`tiltEntity`). See [Tilt-and-turn windows](docs/configuration.md#tilt-and-turn-windows).
-- **Outdoor courtyard & 3D stacked house** — exterior view of the entire house stacking all levels at physical elevations, with ground slabs and 3D roofs.
-- **Appearance** — choose skins and named colors, add a background image to trace
-  (inverted, or swapped for a dark version, in dark mode), and let the plan scale to your screen.
+- **2D and 3D** — the same plan flat, or with walls and furniture raised.
+- **[Detailed 3D furniture](docs/appearance.md#detailed-3d-furniture)** — 35 opt-in
+  models in the isometric view (`furniture3d`), with an optional separate cut height for
+  furniture.
+- **Window sill height** — floor-to-ceiling or high windows in 3D through `sill`. See
+  [Configuration](docs/configuration.md#opening-door--window--skylight--passage).
+- **Tilt-and-turn windows** — a second sensor (`tiltEntity`) tells a tilted window from a
+  swung one. See [Tilt-and-turn windows](docs/configuration.md#tilt-and-turn-windows).
+- **Outdoor courtyard and stacked house** — the outside of the whole house, all levels
+  stacked at their real elevations, with ground slabs and 3D roofs.
+- **Appearance** — skins and named colours, a background image to trace (inverted, or
+  swapped for a dark version in dark mode), and a plan that scales to your screen.
 
 ## Installation
 
 ### HACS (recommended)
 
-Distributed as a **custom repository**. Add it in one click:
+Home Plan is distributed as a **custom repository**. Add it in one click:
 
-[![Open Easy Floorplan in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=nicosandller&repository=easy-floorplan&category=frontend)
+[![Open Home Plan in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=motaviegas&repository=home-plan&category=frontend)
 
-Or add it manually:
+Or do it by hand:
 
 1. In Home Assistant, open **HACS**.
 2. Open **⋮ → Custom repositories**.
-3. Add `https://github.com/nicosandller/easy-floorplan` with category
-   **Dashboard** (also called Plugin).
+3. Add `https://github.com/motaviegas/home-plan` with category **Dashboard** (also
+   called Plugin).
 4. Find **Easy Floorplan** and click **Download**.
 5. Hard-refresh your browser (Cmd/Ctrl-Shift-R).
 
@@ -111,8 +125,8 @@ editor and locking finished elements in place.
 
 ## Documentation
 
-<!-- Preserve section links from older README versions. Each anchor lands beside
-     the guide containing the moved material. Link directly to docs/ in new text. -->
+<!-- Preserve section links from older README versions. Each anchor lands beside the
+     guide containing the moved material. Link directly to docs/ in new text. -->
 <a name="feature-guides"></a>
 
 | Guide | What it covers |
@@ -129,7 +143,6 @@ editor and locking finished elements in place.
 | [Floor summaries](docs/floor-summaries.md) | Aggregated switcher badges (climate, presence, lights, openings) with sensor discovery. |
 | [Callout info-panels](docs/callout-panels.md) | Spatial telemetry HUD cards with leader lines anchored to elements in 2D/3D. |
 | [Furniture symbols](furniture/README.md) | Creating and contributing your own symbols. |
-| [Video walkthrough](https://youtu.be/M-b7xK-4Bpw) | A community setup guide in Italian. |
 
 See the [release notes][release-url] for published changes.
 
@@ -141,9 +154,15 @@ its sample plan and the development workflow.
 
 ## Support
 
-Use [Issues](https://github.com/nicosandller/easy-floorplan/issues) to report bugs
-or request features, and [Discussions](https://github.com/nicosandller/easy-floorplan/discussions)
+Use [Issues](https://github.com/motaviegas/home-plan/issues) to report bugs
+or request features, and [Discussions](https://github.com/motaviegas/home-plan/discussions)
 to ask questions and share your setup.
+
+## Credits
+
+Home Plan is a fork of [Easy Floorplan](https://github.com/nicosandller/easy-floorplan)
+by Nicolas Sandller, taken under the MIT licence. The original copyright notice is kept
+unchanged in [LICENSE](LICENSE).
 
 ## License
 
@@ -151,6 +170,6 @@ to ask questions and share your setup.
 
 [hacs-badge]: https://img.shields.io/badge/HACS-Custom-41BDF5.svg
 [hacs-url]: https://github.com/hacs/integration
-[release-badge]: https://img.shields.io/github/v/release/nicosandller/easy-floorplan
-[release-url]: https://github.com/nicosandller/easy-floorplan/releases
-[license-badge]: https://img.shields.io/github/license/nicosandller/easy-floorplan
+[release-badge]: https://img.shields.io/github/v/release/motaviegas/home-plan
+[release-url]: https://github.com/motaviegas/home-plan/releases
+[license-badge]: https://img.shields.io/github/license/motaviegas/home-plan
