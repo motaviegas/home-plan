@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function getReplayPanelShadowRoot(card: FloorplanCard): ShadowRoot | null {
-  return card.shadowRoot?.querySelector("easy-floorplan-replay-panel")?.shadowRoot ?? card.shadowRoot;
+  return card.shadowRoot?.querySelector("home-plan-replay-panel")?.shadowRoot ?? card.shadowRoot;
 }
 
 function makeTimelineRect(width = 200): DOMRect {
@@ -261,7 +261,7 @@ describe("HistoryService", () => {
 
 describe("ReplayPanel", () => {
   it("keeps its styles in a shadow root so replay CSS is applied", async () => {
-    const panel = document.createElement("easy-floorplan-replay-panel") as HTMLElement & { visible: boolean };
+    const panel = document.createElement("home-plan-replay-panel") as HTMLElement & { visible: boolean };
     panel.visible = true;
     document.body.appendChild(panel);
 
@@ -277,7 +277,7 @@ describe("the moment the panel is reporting", () => {
   // you were in — a question that no longer exists, because the panel being
   // open *is* the mode.
   const header = async () => {
-    const panel = document.createElement("easy-floorplan-replay-panel") as HTMLElement & {
+    const panel = document.createElement("home-plan-replay-panel") as HTMLElement & {
       visible: boolean; currentTimeLabel: string; updateComplete: Promise<unknown>;
     };
     panel.visible = true;
@@ -308,7 +308,7 @@ describe("the moment the panel is reporting", () => {
 
 describe("HistoryTimeline", () => {
   it("emits a seek event for click scrubbing", async () => {
-    const timeline = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const timeline = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     timeline.events = [
       {
         timestamp: 1000,
@@ -336,7 +336,7 @@ describe("HistoryTimeline", () => {
   });
 
   it("emits seek updates while dragging", async () => {
-    const timeline = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const timeline = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     timeline.events = [
       {
         timestamp: 1000,
@@ -373,7 +373,7 @@ describe("HistoryTimeline", () => {
   });
 
   it("uses the event transition color for timeline markers", async () => {
-    const timeline = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const timeline = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     timeline.events = [
       {
         timestamp: 1000,
@@ -394,7 +394,7 @@ describe("HistoryTimeline", () => {
   });
 
   it("stacks simultaneous events and exposes all hover details at that timestamp", async () => {
-    const timeline = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const timeline = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     timeline.events = [
       {
         timestamp: 1000,
@@ -426,7 +426,7 @@ describe("HistoryTimeline", () => {
   });
 
   it("renders entity lanes when expanded", async () => {
-    const timeline = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const timeline = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     timeline.events = [
       {
         timestamp: 1000,
@@ -456,7 +456,7 @@ describe("HistoryTimeline", () => {
   });
 
   it("supports drag seek in expanded mode and renders a full-lane playhead", async () => {
-    const timeline = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const timeline = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     timeline.events = [
       {
         timestamp: 1000,
@@ -498,7 +498,7 @@ describe("HistoryTimeline", () => {
   });
 
   it("ignores events outside the active replay window when rendering the timeline", async () => {
-    const timeline = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const timeline = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     timeline.events = [
       {
         timestamp: 200,
@@ -552,7 +552,7 @@ describe("timeline cost during playback", () => {
     // The markers used to carry a `passed` class computed from currentTime, so
     // every one of them re-rendered on every frame of playback. Holding an
     // element identity across a seek is what proves they no longer do.
-    const el = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const el = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     el.startTime = T0;
     el.endTime = T0 + WINDOW;
     el.currentTime = T0;
@@ -575,7 +575,7 @@ describe("timeline cost during playback", () => {
   it("publishes the playhead position for the markers to compare against", async () => {
     // The whole "passed" effect is now one custom property on the container,
     // which is why moving it costs nothing.
-    const el = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const el = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     el.startTime = T0;
     el.endTime = T0 + WINDOW;
     el.currentTime = T0 + WINDOW / 4;
@@ -611,7 +611,7 @@ describe("timeline cost during playback", () => {
       })),
     ].sort((a, b) => a.timestamp - b.timestamp);
 
-    const el = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const el = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     el.startTime = T0; el.endTime = T0 + WINDOW; el.currentTime = T0;
     el.expanded = true;
     el.events = events;
@@ -624,7 +624,7 @@ describe("timeline cost during playback", () => {
   });
 
   it("shows the time the playhead is sitting on, and moves it", async () => {
-    const el = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const el = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     el.startTime = T0; el.endTime = T0 + WINDOW; el.currentTime = T0;
     el.events = busy();
     document.body.appendChild(el);
@@ -652,7 +652,7 @@ describe("timeline cost during playback", () => {
       })),
     ].sort((a, b) => a.timestamp - b.timestamp);
 
-    const el = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const el = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     el.startTime = T0; el.endTime = T0 + WINDOW; el.currentTime = T0;
     el.expanded = true;
     el.events = events;
@@ -687,7 +687,7 @@ describe("timeline cost during playback", () => {
   it("offers a way back once a lane is hidden", async () => {
     // Hiding a lane and then collapsing would otherwise strand it: the summary
     // bar has no labels to click.
-    const el = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const el = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     el.startTime = T0; el.endTime = T0 + WINDOW; el.expanded = true;
     el.events = busy();
     document.body.appendChild(el);
@@ -708,7 +708,7 @@ describe("timeline cost during playback", () => {
   });
 
   it("rebuilds when the events themselves change", async () => {
-    const el = document.createElement("easy-floorplan-history-timeline") as HistoryTimeline;
+    const el = document.createElement("home-plan-history-timeline") as HistoryTimeline;
     el.startTime = T0;
     el.endTime = T0 + WINDOW;
     el.events = busy();
@@ -728,9 +728,9 @@ describe("timeline cost during playback", () => {
 
 describe("FloorplanCard replay", () => {
   it("treats historyReplay.defaultSpeed as a real-time multiplier", () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600, defaultSpeed: 1 },
@@ -743,7 +743,7 @@ describe("FloorplanCard replay", () => {
 
   describe("enabled means the control is offered, not taken (issue #256)", () => {
     const replayConfig = {
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600 },
@@ -757,7 +757,7 @@ describe("FloorplanCard replay", () => {
     } as unknown as HomeAssistant;
 
     const configured = () => {
-      const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+      const card = document.createElement("home-plan-card") as FloorplanCard;
       document.body.appendChild(card);
       card.hass = hass;
       card.setConfig(replayConfig as never);
@@ -774,7 +774,7 @@ describe("FloorplanCard replay", () => {
     it("still offers the panel, so there is something to switch on with", async () => {
       const { card } = configured();
       await card.updateComplete;
-      expect(card.shadowRoot?.querySelector("easy-floorplan-replay-panel")).toBeTruthy();
+      expect(card.shadowRoot?.querySelector("home-plan-replay-panel")).toBeTruthy();
     });
 
     it("shows the window it would load rather than 1970", () => {
@@ -810,9 +810,9 @@ describe("FloorplanCard replay", () => {
 
   describe("closing the panel is the way back to now", () => {
     const opened = async () => {
-      const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+      const card = document.createElement("home-plan-card") as FloorplanCard;
       card.setConfig({
-        type: "easy-floorplan-card", width: 1000, height: 600,
+        type: "home-plan-card", width: 1000, height: 600,
         historyReplay: { enabled: true, lookbackSeconds: 3600 },
         floors: [{ id: "f1", name: "Floor 1", walls: [], openings: [], items: [], texts: [], furniture: [], trackers: [], areas: [] }],
       } as never);
@@ -844,7 +844,7 @@ describe("FloorplanCard replay", () => {
 
     it("offers no separate button back, because closing is the button", async () => {
       const controller = await opened();
-      const panel = document.createElement("easy-floorplan-replay-panel") as HTMLElement & {
+      const panel = document.createElement("home-plan-replay-panel") as HTMLElement & {
         visible: boolean; updateComplete: Promise<unknown>;
       };
       panel.visible = true;
@@ -863,9 +863,9 @@ describe("FloorplanCard replay", () => {
     // tripping presence sensor drew still, while toggling that light from the
     // plan really switched it, since the service call is live either way.
     const replayCard = () => {
-      const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+      const card = document.createElement("home-plan-card") as FloorplanCard;
       card.setConfig({
-        type: "easy-floorplan-card",
+        type: "home-plan-card",
         width: 1000,
         height: 600,
         historyReplay: { enabled: true, lookbackSeconds: 3600 },
@@ -919,9 +919,9 @@ describe("FloorplanCard replay", () => {
     // way out without taking replay with it: the plan went on drawing an hour
     // ago with nothing anywhere to stop it.
     const openedThenDisabled = () => {
-      const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+      const card = document.createElement("home-plan-card") as FloorplanCard;
       const config = (replay: boolean) => ({
-        type: "easy-floorplan-card", width: 1000, height: 600,
+        type: "home-plan-card", width: 1000, height: 600,
         historyReplay: { enabled: replay, lookbackSeconds: 3600 },
         floors: [{ id: "f1", name: "Floor 1", walls: [], openings: [], items: [], texts: [], furniture: [], trackers: [], areas: [] }],
       });
@@ -947,9 +947,9 @@ describe("FloorplanCard replay", () => {
     });
 
     it("will not open replay a config does not offer", async () => {
-      const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+      const card = document.createElement("home-plan-card") as FloorplanCard;
       card.setConfig({
-        type: "easy-floorplan-card", width: 1000, height: 600,
+        type: "home-plan-card", width: 1000, height: 600,
         historyReplay: { enabled: false, lookbackSeconds: 3600 },
         floors: [{ id: "f1", name: "Floor 1", walls: [], openings: [], items: [], texts: [], furniture: [], trackers: [], areas: [] }],
       } as never);
@@ -971,9 +971,9 @@ describe("FloorplanCard replay", () => {
     });
 
     it("does not reopen already-open when the feature comes back", () => {
-      const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+      const card = document.createElement("home-plan-card") as FloorplanCard;
       const config = (replay: boolean) => ({
-        type: "easy-floorplan-card", width: 1000, height: 600,
+        type: "home-plan-card", width: 1000, height: 600,
         historyReplay: { enabled: replay, lookbackSeconds: 3600 },
         floors: [{ id: "f1", name: "Floor 1", walls: [], openings: [], items: [], texts: [], furniture: [], trackers: [], areas: [] }],
       });
@@ -996,10 +996,10 @@ describe("FloorplanCard replay", () => {
     // started by something that was not a person opening the panel, and there
     // was nothing on screen to say the plan had stopped being live.
     const rippleCard = () => {
-      const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+      const card = document.createElement("home-plan-card") as FloorplanCard;
       document.body.appendChild(card);
       card.setConfig({
-        type: "easy-floorplan-card",
+        type: "home-plan-card",
         width: 1000,
         height: 600,
         historyReplay: { enabled: true, lookbackSeconds: 3600 },
@@ -1065,7 +1065,7 @@ describe("FloorplanCard replay", () => {
       walls: [], openings: [], items, texts: [], furniture: [], trackers: [], areas: [],
     });
     const config = (over: Record<string, unknown> = {}, items?: Parameters<typeof floor>[0]) => ({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600 },
@@ -1074,7 +1074,7 @@ describe("FloorplanCard replay", () => {
     });
 
     const cardWithSpy = () => {
-      const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+      const card = document.createElement("home-plan-card") as FloorplanCard;
       card.setConfig(config() as never);
       const spy = vi.spyOn((card as any)._replayController.historyService(), "clearCache");
       return { card, spy };
@@ -1131,17 +1131,17 @@ describe("FloorplanCard replay", () => {
   it("logs replay lifecycle only when historyReplay.debug is set", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const base = {
-      type: "easy-floorplan-card", width: 1000, height: 600,
+      type: "home-plan-card", width: 1000, height: 600,
       floors: [{ id: "f1", name: "Floor 1", walls: [], openings: [], items: [], texts: [], furniture: [], trackers: [], areas: [] }],
     };
 
-    const quiet = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const quiet = document.createElement("home-plan-card") as FloorplanCard;
     quiet.setConfig({ ...base, historyReplay: { enabled: true } } as never);
     // seek is the one that fires per frame while the playhead is dragged.
     (quiet as any)._replayController.seekReplay(1000);
     expect(log).not.toHaveBeenCalled();
 
-    const loud = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const loud = document.createElement("home-plan-card") as FloorplanCard;
     loud.setConfig({ ...base, historyReplay: { enabled: true, debug: true } } as never);
     (loud as any)._replayController.seekReplay(1000);
     expect(log).toHaveBeenCalled();
@@ -1161,13 +1161,13 @@ describe("FloorplanCard replay", () => {
   });
 
   it("reloads replay when the visible floor changes, but only while the panel is open", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const floors = [
       { id: "floor-1", name: "Floor 1", walls: [], openings: [], items: [{ id: "item-1", entity: "light.kitchen", x: 0, y: 0, kind: "light" as const, icon: "mdi:lightbulb" }], texts: [], furniture: [], trackers: [], areas: [] },
       { id: "floor-2", name: "Floor 2", walls: [], openings: [], items: [{ id: "item-2", entity: "switch.lounge", x: 0, y: 0, kind: "switch" as const, icon: "mdi:toggle-switch" }], texts: [], furniture: [], trackers: [], areas: [] },
     ];
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600, defaultSpeed: 1 },
@@ -1214,7 +1214,7 @@ describe("FloorplanCard replay", () => {
 
   it("includes furniture visibility condition entities in replay scope", () => {
     const config = {
-      type: "custom:easy-floorplan-card",
+      type: "custom:home-plan-card",
       floors: [
         {
           id: "ground",
@@ -1249,7 +1249,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("keeps badge as the default item display when display is unset", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const hass = {
       states: {
         "light.kitchen": {
@@ -1273,7 +1273,7 @@ describe("FloorplanCard replay", () => {
     document.body.appendChild(card);
     card.hass = hass;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       floors: [{ id: "f1", name: "Floor 1", walls: [], openings: [], items: [{ id: "it1", entity: "light.kitchen", kind: "light", x: 200, y: 200 }], texts: [], furniture: [], trackers: [], areas: [] }],
@@ -1284,7 +1284,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("renders an event log when replay history is loaded", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const now = new Date();
     const recent = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
     const older = new Date(now.getTime() - 20 * 60 * 1000).toISOString();
@@ -1320,7 +1320,7 @@ describe("FloorplanCard replay", () => {
     document.body.appendChild(card);
     card.hass = hass;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600, defaultSpeed: 1 },
@@ -1339,7 +1339,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("accepts Home Assistant history_during_period array payloads", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const now = new Date();
     const recent = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
     const older = new Date(now.getTime() - 20 * 60 * 1000).toISOString();
@@ -1373,7 +1373,7 @@ describe("FloorplanCard replay", () => {
 
     card.hass = hass;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       floors: [{ id: "f1", name: "Floor 1", walls: [], openings: [], items: [{ id: "kitchen-light", entity: "light.kitchen", kind: "light", x: 20, y: 20 }], texts: [], furniture: [], trackers: [], areas: [] }],
@@ -1388,7 +1388,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("accepts compact Home Assistant history rows with s/a/lu/lc keys", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const now = new Date();
     const recent = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
     const older = new Date(now.getTime() - 20 * 60 * 1000).toISOString();
@@ -1420,7 +1420,7 @@ describe("FloorplanCard replay", () => {
 
     card.hass = hass;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       floors: [{ id: "f1", name: "Floor 1", walls: [], openings: [], items: [{ id: "door", entity: "binary_sensor.front_door", kind: "sensor", x: 20, y: 20 }], texts: [], furniture: [], trackers: [], areas: [] }],
@@ -1435,7 +1435,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("loads history when replay is switched on, not merely offered (issue #256)", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const now = new Date();
     const recent = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
     const older = new Date(now.getTime() - 20 * 60 * 1000).toISOString();
@@ -1471,7 +1471,7 @@ describe("FloorplanCard replay", () => {
     document.body.appendChild(card);
     card.hass = hass;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600, defaultSpeed: 1 },
@@ -1505,7 +1505,7 @@ describe("FloorplanCard replay", () => {
     await card.updateComplete;
 
     expect(callApi).toHaveBeenCalled();
-    const timelines = getReplayPanelShadowRoot(card)?.querySelectorAll("easy-floorplan-history-timeline");
+    const timelines = getReplayPanelShadowRoot(card)?.querySelectorAll("home-plan-history-timeline");
     expect(timelines?.length).toBeGreaterThan(0);
     const timeline = timelines?.[0] as HistoryTimeline | null;
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1513,7 +1513,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("uses the event transition color for replay log dots", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const hass = {
       states: {
         "light.kitchen": {
@@ -1547,7 +1547,7 @@ describe("FloorplanCard replay", () => {
     document.body.appendChild(card);
     card.hass = hass;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600, defaultSpeed: 1 },
@@ -1592,7 +1592,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("collapses the replay log by default and expands it when toggled", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const hass = {
       states: {},
       callApi: vi.fn(async () => {
@@ -1614,7 +1614,7 @@ describe("FloorplanCard replay", () => {
     document.body.appendChild(card);
     card.hass = hass;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600, defaultSpeed: 1 },
@@ -1657,7 +1657,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("starts with the replay panel hidden and shows a dedicated button to reopen it", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const hass = {
       states: {},
       callApi: vi.fn(async () => {
@@ -1682,7 +1682,7 @@ describe("FloorplanCard replay", () => {
     document.body.appendChild(card);
     card.hass = hass;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600, defaultSpeed: 1 },
@@ -1715,7 +1715,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("filters replay history to entities mapped on the active floor only", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
 
     card.hass = {
       states: {
@@ -1735,7 +1735,7 @@ describe("FloorplanCard replay", () => {
     } as unknown as HomeAssistant;
 
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600, defaultSpeed: 1 },
@@ -1770,7 +1770,7 @@ describe("FloorplanCard replay", () => {
   });
 
   it("filters replay history to entities that are mapped on the floorplan", async () => {
-    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const card = document.createElement("home-plan-card") as FloorplanCard;
     const now = new Date();
     const older = new Date(now.getTime() - 20 * 60 * 1000).toISOString();
     const recent = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
@@ -1813,7 +1813,7 @@ describe("FloorplanCard replay", () => {
     document.body.appendChild(card);
     card.hass = hass;
     card.setConfig({
-      type: "easy-floorplan-card",
+      type: "home-plan-card",
       width: 1000,
       height: 600,
       historyReplay: { enabled: true, lookbackSeconds: 3600, defaultSpeed: 1 },

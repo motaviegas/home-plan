@@ -2291,7 +2291,7 @@ describe("area scoping never traps you (issue reported on #83)", () => {
 
 describe("projectDeadSpaceForm (issue #88)", () => {
   const cfg = (extra = {}) =>
-    ({ type: "custom:easy-floorplan-card", width: 100, height: 100, ...extra }) as FloorplanCardConfig;
+    ({ type: "custom:home-plan-card", width: 100, height: 100, ...extra }) as FloorplanCardConfig;
 
   it("reads back off by default", () => {
     expect(projectDeadSpaceForm(cfg()).data).toEqual({ showDeadSpaces: false });
@@ -2309,7 +2309,7 @@ describe("projectDeadSpaceForm (issue #88)", () => {
 
 describe("projectReliefForm", () => {
   const cfg = (extra = {}) =>
-    ({ type: "custom:easy-floorplan-card", width: 100, height: 100, ...extra }) as FloorplanCardConfig;
+    ({ type: "custom:home-plan-card", width: 100, height: 100, ...extra }) as FloorplanCardConfig;
   const names = (c: FloorplanCardConfig) => projectReliefForm(c).fields.map((f) => f.name);
 
   it("asks only whether to let the light in, until it is let in", () => {
@@ -2414,7 +2414,7 @@ describe("projectReliefForm", () => {
 
 describe("projectSunForm (issue #113)", () => {
   const cfg = (extra = {}) =>
-    ({ type: "custom:easy-floorplan-card", width: 100, height: 100, ...extra }) as FloorplanCardConfig;
+    ({ type: "custom:home-plan-card", width: 100, height: 100, ...extra }) as FloorplanCardConfig;
 
   it("hides the brightness sliders until the option is on", () => {
     const names = (c: FloorplanCardConfig) => projectSunForm(c).fields.map((f) => f.name);
@@ -3215,7 +3215,7 @@ describe("the icon fill controls (issue #421)", () => {
 });
 
 describe("3D furniture display controls", () => {
-  const base = { type: "custom:easy-floorplan-card", width: 400, height: 400 } as FloorplanCardConfig;
+  const base = { type: "custom:home-plan-card", width: 400, height: 400 } as FloorplanCardConfig;
   const names = (c: Partial<FloorplanCardConfig>) => projectDisplayForm({ ...base, ...c }).fields.map(f => f.name);
   it("reveals the opt-in, separate cut and height progressively", () => {
     expect(names({ view: "2d", furniture3d: true, furnitureSeparateSection: true })).not.toContain("furniture3d");

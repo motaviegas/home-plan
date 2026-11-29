@@ -9,8 +9,8 @@ can look at and operate. Lay out the rooms in a drag-and-drop editor — walls, 
 windows, furniture, labels — attach your entities to it, and then watch and control
 lights, covers, switches and sensors right where they sit, flat in 2D or raised in 3D.
 
-The card still registers as `easy-floorplan-card` and is listed as **Easy Floorplan**
-inside Home Assistant until the rename ships.
+The card registers as `home-plan-card`. Dashboards written for the original
+`easy-floorplan-card` keep working — that element name is still registered as an alias.
 
 <a href="https://buymeacoffee.com/midas_euro" target="_blank">
   <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important; width: 217px !important;" >
@@ -87,24 +87,24 @@ Or do it by hand:
 2. Open **⋮ → Custom repositories**.
 3. Add `https://github.com/motaviegas/home-plan` with category **Dashboard** (also
    called Plugin).
-4. Find **Easy Floorplan** and click **Download**.
+4. Find **Home Plan** and click **Download**.
 5. Hard-refresh your browser (Cmd/Ctrl-Shift-R).
 
 HACS adds the dashboard resource automatically.
 
 ### Manual
 
-1. Download `easy-floorplan-card.js` from the [latest release][release-url].
-2. Copy it to `<config>/www/easy-floorplan-card.js`.
+1. Download `home-plan-card.js` from the [latest release][release-url].
+2. Copy it to `<config>/www/home-plan-card.js`.
 3. Add a dashboard resource under **Settings → Dashboards → ⋮ → Resources → Add**:
-   - URL: `/local/easy-floorplan-card.js`
+   - URL: `/local/home-plan-card.js`
    - Type: **JavaScript module**
 4. Hard-refresh your browser.
 
 ## Create your first plan
 
 1. Edit your Home Assistant dashboard, select **Add card**, open the **By card** tab and
-   choose **Easy Floorplan**. Its tile shows a sample room; your new card starts empty.
+   choose **Home Plan**. Its tile shows a sample room; your new card starts empty.
 2. In the visual editor, choose **Wall** and drag to draw each wall.
 3. Choose **Door** or **Window** and place it on a wall.
 4. Choose **+ Add → Device**, move it into place, then select its Home Assistant
@@ -115,7 +115,7 @@ The visual editor writes the configuration for you. To start through a **Manual*
 card instead, paste this YAML and switch to the visual editor:
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 overlayScale: plan
 ```
 

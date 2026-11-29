@@ -10,7 +10,7 @@ A skin restyles the whole plan at once — paper, walls, badges, accents — fro
 Pick one under **Project → Skin**, or set it by hand:
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 skin: tron
 ```
 
@@ -40,7 +40,7 @@ it rather than replace it. A skinned card also carries its id as `data-skin` on 
 element, so a rule can apply to one skin only:
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 card_mod:
   style: |
     ha-card {
@@ -84,7 +84,7 @@ on the card, which outranks a card-mod rule — so without it your override is s
 ignored, and only while a skin is set:
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 skin: tron
 card_mod:
   style: |
@@ -105,7 +105,7 @@ only appears once a plan has a palette, so a plan that never names a colour sees
 editor it always did.
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 palette:
   - name: Warm
     color: "#ff8800"
@@ -158,7 +158,7 @@ A plan whose rooms have no colour of their own draws them all in the same accent
 Turn on **Look → Room tints** and each of those rooms gets a soft tint of its own instead:
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 roomTints: auto
 ```
 
@@ -375,7 +375,7 @@ the existing behaviour: a column normally, a row with `compactHeader: true`.
 ![The same floorplan with classic floor labels and dashboard buttons](../assets/issue-353/comparison.jpg)
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 floorSwitcher:
   style: buttons
   layout: horizontal
@@ -442,7 +442,7 @@ card_mod:
 
 The card also exposes CSS parts `floor-switcher`, `floor-button` and
 `floor-button-active` for stylesheets outside its shadow root, for example
-`easy-floorplan-card::part(floor-button) { border-radius: 0; }`. These are styling hooks
+`home-plan-card::part(floor-button) { border-radius: 0; }`. These are styling hooks
 for the built-in floor controls; they do not embed other Lovelace cards. One-floor plans
 still have no switcher.
 
@@ -458,7 +458,7 @@ Drag it. In the editor the switcher appears on the canvas as a handle — dimmed
 still in its default corner — and dropping it anywhere stores the point:
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 floorSwitcher: { 'x': 200, 'y': 152 }
 ```
 
@@ -511,7 +511,7 @@ which is what made 1.5's change so hard to place.)
 `overlayScale: fixed` pins the overlay to **screen pixels** instead:
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 width: 980
 height: 700
 overlayScale: fixed
@@ -613,7 +613,7 @@ canvas width; the zoomed badge-size setting still applies independently.
 For a dashboard where the top of the card is mostly empty:
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 title: Ground floor
 compactHeader: true
 ```
@@ -635,7 +635,7 @@ A rectangular flat wants its long side across the screen, and which side that is
 with the device. One `rotation` cannot be right for both, so there are two more:
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 rotation: 0            # the fallback, and what an unset override falls back to
 rotationPortrait: 270  # phones
 rotationLandscape: 0   # desktop, wall tablet
@@ -1071,7 +1071,7 @@ Non-`fill` properties — `opacity`, `filter`, `stroke` — are usually fine on 
 why the `data-entity` example below is left unscoped.
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 card_mod:
   style: |
     /* One specific room */

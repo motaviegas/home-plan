@@ -8,17 +8,17 @@ export { FloorplanCard };
 const w = window as unknown as { customCards?: unknown[] };
 w.customCards = w.customCards || [];
 w.customCards.push({
-  type: "easy-floorplan-card",
-  name: "Easy Floorplan",
+  type: "home-plan-card",
+  name: "Home Plan",
   description:
     "Draw a floorplan with walls, doors, windows, furniture and text, then place device/light controls with a visual editor.",
   preview: true,
-  documentationURL: "https://github.com/nicosandller/easy-floorplan",
+  documentationURL: "https://github.com/motaviegas/home-plan",
 });
 
 // eslint-disable-next-line no-console
 console.info(
-  `%c EASY-FLOORPLAN %c ${version} `,
+  `%c HOME-PLAN %c ${version} `,
   "background:#03a9f4;color:#fff",
   "color:#03a9f4"
 );

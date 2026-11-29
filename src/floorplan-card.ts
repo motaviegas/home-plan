@@ -293,7 +293,7 @@ function floorMemoryKey(floors: readonly Floor[]): string {
   return floors.map((f) => f.id).join("|");
 }
 
-@customElement("easy-floorplan-card")
+@customElement("home-plan-card")
 export class FloorplanCard extends LitElement {
   private readonly _furnitureModelCache = new FurnitureModelCache();
   private static _nextWallMaskId = 0;
@@ -703,7 +703,7 @@ export class FloorplanCard extends LitElement {
 
   public static async getConfigElement() {
     await import("./editor");
-    return document.createElement("easy-floorplan-card-editor");
+    return document.createElement("home-plan-card-editor");
   }
 
   public static getStubConfig(): Partial<FloorplanCardConfig> {
@@ -5078,8 +5078,21 @@ export class FloorplanCard extends LitElement {
   ];
 }
 
+/**
+ * The element name this card had before the Home Plan rename. Dashboards still
+ * carrying `type: custom:easy-floorplan-card` keep loading: the old tag is
+ * registered below as a subclass, so it inherits the card's behaviour and its
+ * static hooks (config element, stub config, card size).
+ */
+class LegacyEasyFloorplanCard extends FloorplanCard {}
+
+if (!customElements.get("easy-floorplan-card")) {
+  customElements.define("easy-floorplan-card", LegacyEasyFloorplanCard);
+}
+
 declare global {
   interface HTMLElementTagNameMap {
+    "home-plan-card": FloorplanCard;
     "easy-floorplan-card": FloorplanCard;
   }
 }

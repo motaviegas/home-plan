@@ -30,7 +30,7 @@ quotes when saving while retaining the required quotes around `'y'`.
 
 | Option       | Type     | Default            | Description                                  |
 | ------------ | -------- | ------------------ | -------------------------------------------- |
-| `type`       | string   | —                  | `custom:easy-floorplan-card`                 |
+| `type`       | string   | —                  | `custom:home-plan-card`                 |
 | `title`      | string   | —                  | Optional card header.                        |
 | `width`      | number   | `1000`             | Virtual canvas width, in canvas units.       |
 | `height`     | number   | `600`              | Virtual canvas height, in canvas units.      |
@@ -196,7 +196,7 @@ a width fallback to keep the plan visible when the WebView cannot use its normal
 height-aware sizing.
 
 The comparison below reproduces this layout failure, consistent with the symptoms
-in [issue #339](https://github.com/nicosandller/easy-floorplan/issues/339). It uses
+in [issue #339](https://github.com/motaviegas/home-plan/issues/339). It uses
 Chromium with missing CSS support simulated; the cause on the reporter's Android
 device still needs confirmation.
 
@@ -738,7 +738,7 @@ areas:
 ## Example
 
 ```yaml
-type: custom:easy-floorplan-card
+type: custom:home-plan-card
 title: Living Room
 width: 1000
 height: 600

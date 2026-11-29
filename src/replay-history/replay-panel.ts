@@ -127,7 +127,7 @@ export function createReplayPanelProps(host: ReplayPanelHost): ReplayPanelRender
 
 export function renderReplayPanel(props: ReplayPanelRenderProps): TemplateResult {
   return html`
-    <easy-floorplan-replay-panel
+    <home-plan-replay-panel
       .events=${props.events}
       .startTime=${props.startTime}
       .endTime=${props.endTime}
@@ -170,11 +170,11 @@ export function renderReplayPanel(props: ReplayPanelRenderProps): TemplateResult
       @toggle-timeline=${() => props.onToggleTimeline()}
       @toggle-log=${() => props.onToggleLog()}
       @seek=${(ev: CustomEvent<{ timestamp: number }>) => props.onSeek(ev.detail?.timestamp ?? props.currentTime)}
-    ></easy-floorplan-replay-panel>
+    ></home-plan-replay-panel>
   `;
 }
 
-@customElement("easy-floorplan-replay-panel")
+@customElement("home-plan-replay-panel")
 export class ReplayPanel extends LitElement {
   static styles = css`
     .replay-panel {
@@ -705,14 +705,14 @@ export class ReplayPanel extends LitElement {
             </button>
           </div>
           <div class="replay-timeline-wrap">
-            <easy-floorplan-history-timeline
+            <home-plan-history-timeline
               .events=${this.events}
               .startTime=${this.startTime}
               .endTime=${this.endTime}
               .currentTime=${this.currentTime}
               .expanded=${this.timelineExpanded}
               @seek=${(ev: CustomEvent<{ timestamp: number }>) => this._dispatch("seek", { timestamp: ev.detail.timestamp })}
-            ></easy-floorplan-history-timeline>
+            ></home-plan-history-timeline>
           </div>
         </div>
         <div class=${`replay-event-log ${this.logExpanded ? "expanded" : "collapsed"}`} role="log" aria-label="Replay event log">
@@ -737,6 +737,6 @@ export class ReplayPanel extends LitElement {
 
 declare global {
   interface HTMLElementTagNameMap {
-    "easy-floorplan-replay-panel": ReplayPanel;
+    "home-plan-replay-panel": ReplayPanel;
   }
 }
