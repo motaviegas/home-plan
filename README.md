@@ -68,6 +68,12 @@ The card registers as `home-plan-card`. Dashboards written for the original
   [Configuration](docs/configuration.md#opening-door--window--skylight--passage).
 - **Tilt-and-turn windows** — a second sensor (`tiltEntity`) tells a tilted window from a
   swung one. See [Tilt-and-turn windows](docs/configuration.md#tilt-and-turn-windows).
+- **Multipane windows and doors** — several panes, with configurable glazing, infill and
+  frames. See [Multipane windows and doors](docs/window-multipane.md).
+- **Conditional visibility** — show a device only while a Home Assistant condition holds.
+  See [Conditional device visibility](docs/behavior.md#conditional-device-visibility).
+- **Shared floorplans** — an area card reuses a floorplan from a dashboard, with its own
+  view settings. See [Shared floorplans](docs/shared-floorplan.md).
 - **Outdoor courtyard and stacked house** — the outside of the whole house, all levels
   stacked at their real elevations, with ground slabs and 3D roofs.
 - **Appearance** — skins and named colours, a background image to trace (inverted, or
