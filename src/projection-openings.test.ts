@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openingSolids } from "./projection-openings";
+import { openingSolids, DOOR_AJAR_ANGLE, DOOR_LEAF_THICKNESS } from "./projection-openings";
 import { rotatePlanPoint, type OpeningStyle, type PlanRotation } from "./render";
 import type { Opening } from "./types";
 
@@ -7,29 +7,46 @@ const door: Opening = { id: "door", type: "door", x: 100, y: 100, length: 80, an
 const identity = (x: number, y: number) => ({ x, y });
 const panels = (o: Partial<Opening> = {}, style: Partial<OpeningStyle> = {}) =>
   openingSolids({ ...door, ...o }, { color: "#333333", amount: 0, ...style }, identity, 60)
-    .filter((s) => s.kind === "panel");
+    .filter((s) => s.kind === "panel" || s.kind === "leaf");
+const mid = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+  ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+/** A leaf slab's hinge and free end, halfway across its thickness. */
+const hinge = (s: { base: Array<{ x: number; y: number }> }) => mid(s.base[0], s.base[3]);
+const freeEnd = (s: { base: Array<{ x: number; y: number }> }) => mid(s.base[1], s.base[2]);
 
 describe("standing openings", () => {
-  it("keeps the hinge fixed and swings a full-length leaf off the wall", () => {
-    expect(panels()[0].base).toEqual([{ x: 60, y: 100 }, { x: 140, y: 100 }]);
+  it("keeps the hinge fixed and swings a full-length slab off the wall", () => {
+    // Shut, the leaf is a slab standing ajar, clear of the wall plane, so it
+    // reads as a door instead of as a patch of wall.
+    const [shut] = panels();
+    expect(shut.base).toHaveLength(4);
+    expect(hinge(shut).x).toBeCloseTo(60);
+    expect(hinge(shut).y).toBeCloseTo(100);
+    expect(freeEnd(shut).x).toBeCloseTo(60 + 80 * Math.cos(DOOR_AJAR_ANGLE));
+    expect(freeEnd(shut).y).toBeCloseTo(100 - 80 * Math.sin(DOOR_AJAR_ANGLE));
+    const across = Math.hypot(shut.base[0].x - shut.base[3].x, shut.base[0].y - shut.base[3].y);
+    expect(across).toBeCloseTo(DOOR_LEAF_THICKNESS);
     const open = panels({}, { amount: 1 })[0];
-    expect(open.base[0]).toEqual({ x: 60, y: 100 });
-    expect(open.base[1].x).toBeCloseTo(60);
-    expect(open.base[1].y).toBeCloseTo(20);
-    const partial = panels({}, { amount: 0.5 })[0];
-    expect(Math.hypot(partial.base[1].x - 60, partial.base[1].y - 100)).toBeCloseTo(80);
-    expect(partial.z0).toBe(0);
-    expect(partial.z1).toBe(51);
+    expect(hinge(open)).toEqual({ x: 60, y: 100 });
+    const free = freeEnd(open);
+    expect(free.x).toBeCloseTo(60);
+    expect(free.y).toBeCloseTo(20);
+    const partial = freeEnd(panels({}, { amount: 0.5 })[0]);
+    expect(Math.hypot(partial.x - 60, partial.y - 100)).toBeCloseTo(80);
+    expect(open.z0).toBe(0);
+    expect(open.z1).toBe(51);
   });
 
   it.each([0, 90, 180, 270] as PlanRotation[])("applies hinge/swing mirrors before display rotation %s", (rotation) => {
     const solids = openingSolids({ ...door, flipH: true, flipV: true }, { color: "#333", amount: 1 },
       (x, y) => rotatePlanPoint(x, y, 400, 300, rotation), 60);
-    const panel = solids.find((s) => s.kind === "panel")!;
-    expect(panel.base[0]).toEqual(rotatePlanPoint(140, 100, 400, 300, rotation));
+    const panel = solids.find((s) => s.kind === "leaf")!;
+    const start = hinge(panel);
+    expect(start.x).toBeCloseTo(rotatePlanPoint(140, 100, 400, 300, rotation).x);
+    expect(start.y).toBeCloseTo(rotatePlanPoint(140, 100, 400, 300, rotation).y);
     const end = rotatePlanPoint(140, 180, 400, 300, rotation);
-    expect(panel.base[1].x).toBeCloseTo(end.x);
-    expect(panel.base[1].y).toBeCloseTo(end.y);
+    expect(freeEnd(panel).x).toBeCloseTo(end.x);
+    expect(freeEnd(panel).y).toBeCloseTo(end.y);
   });
 
   it("reads each window contact independently and raises the sashes above the sill", () => {
@@ -60,7 +77,8 @@ describe("standing openings", () => {
 
   it("keeps the fixed part of a narrow sash glazed and in its frame", () => {
     const [leaf, fixed] = panels({ sash: "single", sashSpan: 0.5 }, { amount: 1 });
-    expect(leaf.base[1].y).toBeCloseTo(60);
+    expect(freeEnd(leaf).y).toBeCloseTo(60);
+    expect(leaf.kind).toBe("leaf");
     expect(fixed.base).toEqual([{ x: 100, y: 100 }, { x: 140, y: 100 }]);
     expect(fixed.glazed).toBe(true);
   });

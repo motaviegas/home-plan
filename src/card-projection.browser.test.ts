@@ -85,12 +85,12 @@ describe("3D card integration", () => {
 
   it("moves a standing leaf on contact changes, and routes opening and furniture taps", async () => {
     const { root, card } = await mount();
-    const before = root.querySelector('.fp-iso-panel[data-id="door"]')!.getAttribute("points");
+    const before = root.querySelector('.fp-iso-leaf[data-id="door"] .fp-iso-face')!.getAttribute("points");
     card.hass = hass(true);
     await card.updateComplete;
     // The leaf eases across rather than jumping (see the travel tests below).
     await settled();
-    expect(root.querySelector('.fp-iso-panel[data-id="door"]')!.getAttribute("points")).not.toBe(before);
+    expect(root.querySelector('.fp-iso-leaf[data-id="door"] .fp-iso-face')!.getAttribute("points")).not.toBe(before);
     expect(root.querySelector(".fp-door-leaf")).toBeNull();
     const opened: string[] = [];
     card.addEventListener("hass-more-info", (ev) => opened.push((ev as CustomEvent).detail.entityId));
@@ -105,7 +105,7 @@ describe("3D card integration", () => {
     expect(getComputedStyle(root.querySelector(".fp-iso-sill")!).opacity).toBe("0.45");
     // A closed leaf fills a gap in the wall, so leaving it opaque read as a
     // patch of wall that had refused to turn transparent (issue #261 review).
-    expect(getComputedStyle(root.querySelector('.fp-iso-panel[data-id="door"]')!).opacity).toBe("0.45");
+    expect(getComputedStyle(root.querySelector('.fp-iso-leaf[data-id="door"]')!).opacity).toBe("0.45");
     // Glass keeps its own alpha rather than being faded twice.
     expect(getComputedStyle(root.querySelector(".fp-iso-glazed")!).opacity).toBe("1");
     expect(getComputedStyle(root.querySelector(".fp-iso-furniture")!).opacity).toBe("1");
@@ -117,7 +117,7 @@ describe("3D card integration", () => {
 
   it("eases a leaf across its swing instead of jumping it there", async () => {
     const { root, card } = await mount();
-    const points = () => root.querySelector('.fp-iso-panel[data-id="door"]')!.getAttribute("points");
+    const points = () => root.querySelector('.fp-iso-leaf[data-id="door"] .fp-iso-face')!.getAttribute("points");
     const shut = points();
     card.hass = hass(true);
     await card.updateComplete;
@@ -189,7 +189,7 @@ describe("3D card integration", () => {
         : real.call(window, q)) as typeof window.matchMedia;
     try {
       const { root, card } = await mount();
-      const points = () => root.querySelector('.fp-iso-panel[data-id="door"]')!.getAttribute("points");
+      const points = () => root.querySelector('.fp-iso-leaf[data-id="door"] .fp-iso-face')!.getAttribute("points");
       const shut = points();
       card.hass = hass(true);
       await card.updateComplete;

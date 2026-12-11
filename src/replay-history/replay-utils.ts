@@ -1,5 +1,5 @@
 import type { FloorplanCardConfig, HomeAssistant } from "../types";
-import { getFloors } from "../types";
+import { DEFAULT_REPLAY_LOOKBACK_SECONDS, getFloors } from "../types";
 import { cssColor } from "../css-safe";
 import { entityIsActive } from "../render";
 import { resolveReplayEventColor, type HistoryEventInput } from "./history-service";
@@ -11,7 +11,7 @@ export function getDefaultReplayWindow(config: FloorplanCardConfig | undefined):
   const lookback =
     typeof configuredLookback === "number" && Number.isFinite(configuredLookback) && configuredLookback > 0
       ? configuredLookback
-      : 3600;
+      : DEFAULT_REPLAY_LOOKBACK_SECONDS;
   return { start: Math.max(0, now - lookback), end: now };
 }
 

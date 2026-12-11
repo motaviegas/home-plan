@@ -75,10 +75,10 @@ describe("live view controls", () => {
     expect(t.root.querySelector(".solid-edges")).not.toBeNull();
     expect(getComputedStyle(t.root.querySelector(".fp-iso-face")!).fill).toBe("rgb(255, 255, 255)");
     expect(getComputedStyle(t.root.querySelector(".fp-iso-wall")!).opacity).toBe("1");
-    const shut = t.root.querySelector(".fp-iso-panel")!.getAttribute("points");
+    const shut = t.root.querySelector(".fp-iso-leaf .fp-iso-face")!.getAttribute("points");
     t.card.hass = t.states(true, false);
     await t.card.updateComplete;
-    expect(t.root.querySelector(".fp-iso-panel")!.getAttribute("points")).not.toBe(shut);
+    expect(t.root.querySelector(".fp-iso-leaf .fp-iso-face")!.getAttribute("points")).not.toBe(shut);
     expect(t.root.querySelector(".fp-glow")).toBeNull();
     const actions = vi.fn();
     t.card.addEventListener("ll-custom", actions);

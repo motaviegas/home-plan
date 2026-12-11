@@ -2153,6 +2153,28 @@ export interface FloorInfoPanel {
   /** Whether the panel renders in 3D perspective / stacked view (default: true) */
   showIn3D?: boolean;
   /**
+   * Widest the panel may get, as a percentage of the plan's own width, e.g.
+   * `28`. Absent — the default — keeps the long-standing 280 px cap, which is
+   * right on a card the size of its canvas and too wide on a phone.
+   *
+   * A percentage rather than pixels because the complaint it answers is about
+   * the drawing on a small screen: a list that is a third of the plan is a
+   * third of the plan whatever the card renders at, while 280 px can be most
+   * of a phone. Clamped to 10–100; the rows ellipsize inside it.
+   */
+  maxWidth?: number;
+  /**
+   * Reading text size in screen pixels (default {@link DEFAULT_PANEL_FONT_SIZE},
+   * 11). Labels, values, units and the title grow with it, so the panel is one
+   * choice rather than four.
+   *
+   * The mobile case it exists for: at a phone's size 11 px is small print, and
+   * the only way to get bigger text was to make the whole panel bigger and
+   * cover more of the plan. Absent, every existing panel prints exactly as it
+   * always has. Clamped to 8–24 px.
+   */
+  fontSize?: number;
+  /**
    * Only show when the room this panel belongs to is zoomed into (issue #222).
    * Keeps the full-plan view uncluttered while giving rich telemetry on room focus.
    */
@@ -2165,6 +2187,35 @@ export interface FloorInfoPanel {
 export function floorPanels(f: Floor | undefined): FloorInfoPanel[] {
   if (!f) return [];
   return f.panels ?? [];
+}
+
+/** Reading text size a panel prints at unless it asks for another (px). */
+export const DEFAULT_PANEL_FONT_SIZE = 11;
+export const MIN_PANEL_FONT_SIZE = 8;
+export const MAX_PANEL_FONT_SIZE = 24;
+/** Smallest share of the plan a panel's width may be limited to. */
+export const MIN_PANEL_WIDTH_PERCENT = 10;
+
+/**
+ * Resolve {@link FloorInfoPanel.fontSize} to a usable pixel size. Anything
+ * unreadable — absent, zero, negative, not a number — falls back to the size
+ * every panel has always printed at, so a hand-edited config cannot make a
+ * list illegible.
+ */
+export function panelFontSize(v: unknown): number {
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_PANEL_FONT_SIZE;
+  return Math.min(MAX_PANEL_FONT_SIZE, Math.max(MIN_PANEL_FONT_SIZE, n));
+}
+
+/**
+ * Resolve {@link FloorInfoPanel.maxWidth} to a percentage of the plan, or
+ * `undefined` for "no limit of its own" — the CSS default cap.
+ */
+export function panelMaxWidth(v: unknown): number | undefined {
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.min(100, Math.max(MIN_PANEL_WIDTH_PERCENT, n));
 }
 
 /** Card-level floor summary configuration (issue #234). */
@@ -2210,6 +2261,9 @@ export const DEFAULT_FLOOR_SUMMARY_METRICS: Array<"temperature" | "humidity" | "
 
 /** Sizing mode for the HTML overlay layer. See {@link FloorplanCardConfig.overlayScale}. */
 export type OverlayScale = "fixed" | "plan";
+
+/** Default history replay window, in seconds. */
+export const DEFAULT_REPLAY_LOOKBACK_SECONDS = 3600;
 
 export interface HistoryReplayConfig {
   enabled?: boolean;
@@ -2263,8 +2317,29 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
   /** Virtual canvas size; the SVG viewBox uses these. Drawing is resolution-independent. */
   width: number;
   height: number;
-  /** Visible editor grid spacing in virtual units (purely a visual guide). */
+  /**
+   * Grid spacing in canvas units — the real measure one grid square stands
+   * for. A plan drawn in centimetres wants `20` (20 cm), the default.
+   *
+   * The editor keeps a square readable as you zoom: it draws a whole
+   * multiple of this step (2×, 5×, 10× …) and says which one beside the
+   * canvas, so the guide always measures something at any zoom. Snapping is
+   * not affected — it follows this value, not the drawn step. See
+   * `gridStepCm` in `editor-grid.ts`.
+   */
   grid?: number;
+  /**
+   * The unit the editor shows and accepts lengths in (issue: metric and
+   * imperial in the 2D editor). Presentation only.
+   *
+   * One canvas unit is read as one centimetre, so a wall of 300 canvas units
+   * is 3 m and a door of 60 is 60 cm. Choosing `m`, `mm`, `in` or `ft`
+   * changes what the editor prints and what its dimension boxes accept, and
+   * nothing else: every length in the config stays in canvas units, so a plan
+   * saved in centimetres reads the same values in every unit and switching
+   * back and forth cannot move a wall. See `units.ts`.
+   */
+  units?: LengthUnit;
   /**
    * Placement snap step in virtual (canvas) units. Tri-state:
    * - **unset** — placement/drag/nudge snap to the visible `grid` (the default).
@@ -2320,6 +2395,23 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
   projection?: "plan" | "iso";
   /** Display mode. Takes precedence over the prototype `projection` key. */
   view?: "2d" | "3d";
+  /**
+   * Show every floor of the building in one 3D view — a whole-house overview.
+   * The default is `false`, the active floor alone, which is what every plan
+   * drew before this option existed.
+   *
+   * Each indoor floor stands at its own resolved level with its own roof on
+   * top, so the roof is part of the picture rather than something only the
+   * courtyard view could show. The active floor's devices, room names and
+   * panels are lifted to its storey, and a sensor panel anchored to a roof
+   * (`targetType: roof`) is drawn on that roof — which is how a rooftop solar
+   * array or water tank gets its readings next to it.
+   *
+   * 3D only: a flat plan has no height to stack in, so `overview` does nothing
+   * while the card is in 2D. Editing is unaffected — the editor is the flat
+   * plan, as for every other view option.
+   */
+  overview?: boolean;
   /** Default live drawing style. Line art keeps devices and opening states interactive. */
   appearance?: "normal" | "line-art";
   /** Offer view, appearance, rotation and reset controls below the live plan. */
@@ -2724,6 +2816,34 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
 export const DEFAULT_WIDTH = 1000;
 export const DEFAULT_HEIGHT = 600;
 export const DEFAULT_GRID = 20;
+
+/**
+ * The units a length may be shown in. Metric (`mm`, `cm`, `m`) and imperial
+ * (`in`, `ft`) in one list, because the choice is one control: see
+ * {@link FloorplanCardConfig.units}.
+ */
+export type LengthUnit = "mm" | "cm" | "m" | "in" | "ft";
+
+/** Every {@link LengthUnit}, metric first. */
+export const LENGTH_UNITS: readonly LengthUnit[] = ["mm", "cm", "m", "in", "ft"];
+
+/**
+ * Centimetres: what every plan in the wild already shows, since one canvas
+ * unit is one centimetre.
+ */
+export const DEFAULT_LENGTH_UNIT: LengthUnit = "cm";
+
+/** A stored `units` value, falling back to {@link DEFAULT_LENGTH_UNIT}. */
+export function normalizeLengthUnit(value: unknown): LengthUnit {
+  return typeof value === "string" && (LENGTH_UNITS as readonly string[]).includes(value)
+    ? (value as LengthUnit)
+    : DEFAULT_LENGTH_UNIT;
+}
+
+/** The unit a config shows lengths in. */
+export function lengthUnitOf(c: { units?: unknown }): LengthUnit {
+  return normalizeLengthUnit(c.units);
+}
 /**
  * Default for the **Custom** snap mode, as a percentage of the grid — i.e. half
  * a grid cell. The editor expresses custom snap relative to the grid; the stored

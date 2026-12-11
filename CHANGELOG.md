@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to Home Plan. This is a user-facing summary; the full diff
+is in the commit history.
+
+## 0.0.4
+
+### Floors overview
+
+- See every floor of the house in one 3D view (`overview`), each floor under its
+  own roof. Equipment on a roof keeps its readings and its panels.
+- Callout panels can anchor to a roof, so a rooftop sensor keeps its panel in the
+  overview.
+
+### Configurable sensor lists
+
+- Choose which figures a floor summary shows (temperature, humidity, presence,
+  lights, windows) in **Project → Plan → Floor summaries**.
+- Set a custom badge text per floor, and exclude sensors you do not want counted.
+- Callout panels take `maxWidth` and `fontSize`, so a list fits a phone screen.
+- **Room order** in the editor sets the order room focus visits rooms.
+
+### 3D doors and stairs
+
+- A door leaf is a 4 cm slab in its frame. Shut, it stands ajar at 25° so it reads
+  as a door; open, it swings to the angle its entity reports.
+- Stairs have treads, risers and two side stringers that follow the slope.
+- A new `overview` option draws all floors and roofs in one 3D view.
+- The stairs model and the 3D symbols accept an optional `rise` on a `box` part.
+
+### Editor: grid and units
+
+- The grid says the real measure of one square, and draws a larger multiple when
+  the squares are too small to read.
+- **Units** (`mm`, `cm`, `m`, `in`, `ft`) changes every length the editor shows and
+  accepts. The config keeps canvas units, so switching units never moves a wall.
+
+### Configuration fixes
+
+- **Badge group**: **Height above floor** is saved again, and a save merges into
+  the stored object instead of rebuilding it, so other keys survive.
+- The card height follows the canvas instead of a fixed value.
+- History replay: **Replay window** and **Playback speed** have controls, and
+  switching replay off keeps `numericSteps` and `debug`.
+- Editor controls added for the remaining options: floor summary metrics and
+  decimals, summary text and excluded sensors, room order, and skylight drop.

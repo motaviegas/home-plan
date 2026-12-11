@@ -26,6 +26,9 @@ lights, covers, switches and sensors right where they sit, flat in 2D or raised 
   devices, with undo/redo, copy/paste and position locking. A room edge can be a wall,
   a divider or simply open, and Shift-click joins two adjoining rooms. See
   [Areas](docs/elements.md#areas).
+- **Grid and units** — the grid states the real measure of one square, and **Units**
+  shows and accepts lengths in mm, cm, m, in or ft. See
+  [Grid, units and measurements](docs/editor.md#grid-units-and-measurements).
 - **Plan check** — the editor points out wall ends that almost meet and walls lying on
   top of each other, with one-click Join / Remove / Trim. See
   [Plan check](docs/editor.md#plan-check).
@@ -51,13 +54,17 @@ lights, covers, switches and sensors right where they sit, flat in 2D or raised 
   [Zoom buttons and dragging](docs/appearance.md#zoom-buttons-and-dragging).
 - **Several floors** — move between floors, or walk up a staircase.
 - **Floor summaries** — badges in the floor switcher aggregating temperature, humidity,
-  presence, lights and windows.
+  presence, lights and windows. The editor picks which figures show, sets a custom badge
+  text and leaves sensors out. See [Floor summaries](docs/floor-summaries.md).
 - **Callout info-panels** — floating HUD panels with SVG leader lines anchored to a room,
   a piece of furniture, a roof or a coordinate, in 2D and 3D.
 - **Actions on furniture** — give a piece a tap, hold or double-tap action. A round icon
   marks it as pressable, or set `showIcon: false` and the drawing itself becomes the
   button. See [actions on furniture](docs/behavior.md#actions-on-furniture).
 - **2D and 3D** — the same plan flat, or with walls and furniture raised.
+- **3D doors and stairs** — a door leaf stands in its frame, 4 cm thick and ajar when
+  shut; stairs have treads, risers and two side stringers. See
+  [3D view](docs/appearance.md#3d-view).
 - **[Detailed 3D furniture](docs/appearance.md#detailed-3d-furniture)** — 35 opt-in
   models in the isometric view (`furniture3d`), with an optional separate cut height for
   furniture.
@@ -73,6 +80,8 @@ lights, covers, switches and sensors right where they sit, flat in 2D or raised 
   view settings. See [Shared floorplans](docs/shared-floorplan.md).
 - **Outdoor courtyard and stacked house** — the outside of the whole house, all levels
   stacked at their real elevations, with ground slabs and 3D roofs.
+- **Floors overview** — every floor standing in one 3D view, each with its roof on top,
+  so rooftop equipment keeps its readings. See [Floors overview](docs/appearance.md#floors-overview).
 - **Appearance** — skins and named colours, a background image to trace (inverted, or
   swapped for a dark version in dark mode), and a plan that scales to your screen.
 
@@ -147,7 +156,8 @@ editor and locking finished elements in place.
 | [Callout info-panels](docs/callout-panels.md) | Spatial telemetry HUD cards with leader lines anchored to elements in 2D/3D. |
 | [Furniture symbols](furniture/README.md) | Creating and contributing your own symbols. |
 
-See the [release notes][release-url] for published changes.
+See [CHANGELOG.md](CHANGELOG.md) for the changes in 0.0.4, and the
+[release notes][release-url] for every published release.
 
 ## Development
 

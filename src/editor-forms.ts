@@ -15,7 +15,9 @@ import type {
   FloorItem,
   FloorText,
   FloorplanCardConfig,
+  FloorSummaryCardConfig,
   Furniture,
+  HistoryReplayConfig,
   Opening,
   OverlayScale,
   Roof,
@@ -51,7 +53,14 @@ import {
   DEFAULT_OFFLINE_STYLE,
   DEFAULT_RIPPLE_DIRECTION,
   DEFAULT_RIPPLE_WIDTH,
+  DEFAULT_FLOOR_SUMMARY_DECIMALS,
+  DEFAULT_FLOOR_SUMMARY_METRICS,
+  DEFAULT_LENGTH_UNIT,
+  DEFAULT_REPLAY_LOOKBACK_SECONDS,
+  lengthUnitOf,
+  type LengthUnit,
 } from "./types";
+import { displayLength, formatLength, lengthFromUnit, lengthToUnit } from "./units";
 import {
   DEFAULT_LABEL_SIZE,
   WALL_THICKNESS,
@@ -122,6 +131,16 @@ export interface FormField {
    */
   keepFullTurn?: boolean;
   selector: Record<string, unknown>;
+  /**
+   * The number is a length in canvas units — a centimetre of the plan.
+   *
+   * The editor shows it and accepts it in the plan's own unit (`units`) and
+   * converts back before it writes, so the config keeps its canvas units. The
+   * conversion happens once, in `_renderForm`/`_applyFallback`, through
+   * {@link displayFormSpec} and {@link canvasFormPatch}. Anything not marked
+   * is a count, an angle, a share or a screen size and is left alone.
+   */
+  length?: boolean;
 }
 
 /**
@@ -216,6 +235,70 @@ export interface FormSpec {
 }
 
 const identity = (patch: Record<string, unknown>) => patch;
+
+/**
+ * The same measurement, in the unit the form shows it in.
+ *
+ * Only the numbers move: the field's range and step are converted too, so a
+ * slider set to 2–40 canvas units runs 0.02–0.4 m, and `unit_of_measurement`
+ * names the unit instead of the old `units`. The `length` mark stays on, which
+ * is how {@link canvasFormPatch} knows what to convert back.
+ */
+function displayLengthField(field: FormField, unit: LengthUnit): FormField {
+  const number = field.selector.number as
+    | { min?: number; max?: number; step?: number; unit_of_measurement?: string }
+    | undefined;
+  if (!number) return field;
+  const scaled: Record<string, unknown> = { ...number };
+  for (const key of ["min", "max", "step"] as const) {
+    const value = number[key];
+    if (typeof value === "number") scaled[key] = lengthToUnit(value, unit);
+  }
+  scaled.unit_of_measurement = unit;
+  return { ...field, selector: { ...field.selector, number: scaled } };
+}
+
+/**
+ * A spec as the form shows it: every field marked `length` converted to the
+ * plan's unit, in its data and in its number range.
+ *
+ * A spec with no length fields comes back untouched, so this costs nothing on
+ * the forms that only hold entities, colours and switches.
+ */
+export function displayFormSpec(spec: FormSpec, unit: LengthUnit): FormSpec {
+  const lengths = spec.fields.filter((field) => field.length);
+  if (!lengths.length) return spec;
+  const data: Record<string, unknown> = { ...spec.data };
+  for (const field of lengths) {
+    const value = spec.data[field.name];
+    if (typeof value === "number") data[field.name] = displayLength(value, unit);
+  }
+  return {
+    fields: spec.fields.map((field) => (field.length ? displayLengthField(field, unit) : field)),
+    data,
+    toPatch: spec.toPatch,
+  };
+}
+
+/**
+ * A patch a form reported in display units, back in canvas units.
+ *
+ * Applied to the changed keys only, so a form change never rewrites the
+ * lengths the person did not touch.
+ */
+export function canvasFormPatch(
+  patch: Record<string, unknown>,
+  fields: readonly FormField[],
+  unit: LengthUnit
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...patch };
+  for (const field of fields) {
+    if (!field.length) continue;
+    const value = out[field.name];
+    if (typeof value === "number") out[field.name] = lengthFromUnit(value, unit);
+  }
+  return out;
+}
 
 /**
  * What an opening's leaf can be bound to.
@@ -401,6 +484,7 @@ export function openingForm(o: Opening, featuresOf: (entityId: string) => number
     label: "Length",
     helper: skylight ? "The roof window's long side" : undefined,
     required: true,
+    length: true,
     selector: { number: { min: 1, mode: "box" } },
   });
   if (skylight) {
@@ -412,6 +496,7 @@ export function openingForm(o: Opening, featuresOf: (entityId: string) => number
       label: "Width",
       helper: "The short side; the patch of sun it lays is this rectangle, moved",
       required: true,
+      length: true,
       selector: { number: { min: 1, mode: "box" } },
     });
     // How far the light slides on the way down. A slider rather than a box
@@ -1620,7 +1705,12 @@ export function itemBadgeForm(
       let out = p;
       if ("elevationFrom" in out) {
         const { elevationFrom, ...rest } = out;
-        out = { ...rest, elevation: { from: normalizeElevationFrom(elevationFrom) } };
+        const from = normalizeElevationFrom(elevationFrom);
+        // Mounting height over an existing `elevation`, never instead of it: a
+        // badge only has `from` today, but replacing the object is what would
+        // drop anything else a hand-written config keeps there. Same rule as
+        // `furnitureForm`, which has to preserve `to`.
+        out = { ...rest, elevation: { ...it.elevation, from } };
       }
       // The dropdown speaks strings; the config stores "primary" or an index.
       // Written as a number so the legacy "secondary" spelling stops spreading
@@ -2313,11 +2403,11 @@ export function furnitureForm(
             },
           ]
         : []),
-      { name: "w", label: "Width", required: true, selector: { number: { min: 10, mode: "box" } } },
-      { name: "h", label: "Height", required: true, selector: { number: { min: 10, mode: "box" } } },
+      { name: "w", label: "Width", required: true, length: true, selector: { number: { min: 10, mode: "box" } } },
+      { name: "h", label: "Height", required: true, length: true, selector: { number: { min: 10, mode: "box" } } },
       ...(detailedModels && catalog[f.type]?.model3d ? [
-        { name: "elevationFrom", label: "Height above floor", helper: "Bottom height in canvas units. Leave empty to use the symbol default. Zero places it on the floor.", selector: { number: { min: 0, max: 10000, step: 0.1, mode: "box" } } },
-        { name: "height3d", label: "3D height", helper: "Optional height in canvas units. Leave empty to use the model height. Applied before cutting.", selector: { number: { min: 0.1, max: 10000, step: 0.1, mode: "box" } } },
+        { name: "elevationFrom", label: "Height above floor", helper: "Bottom height. Leave empty to use the symbol default. Zero places it on the floor.", length: true, selector: { number: { min: 0, max: 10000, step: 0.1, mode: "box" } } },
+        { name: "height3d", label: "3D height", helper: "Optional height. Leave empty to use the model height. Applied before cutting.", length: true, selector: { number: { min: 0.1, max: 10000, step: 0.1, mode: "box" } } },
       ] : []),
       angleField(),
       // Optional entity that makes the drawing live (issue #82) — a soil
@@ -2448,10 +2538,10 @@ export function furnitureForm(
 export function trackerForm(tr: Tracker): FormSpec {
   return {
     fields: [
-      { name: "w", label: "Width", required: true, selector: { number: { min: 10, mode: "box" } } },
-      { name: "h", label: "Height", required: true, selector: { number: { min: 10, mode: "box" } } },
-      { name: "x", label: "X", required: true, selector: { number: { mode: "box" } } },
-      { name: "y", label: "Y", required: true, selector: { number: { mode: "box" } } },
+      { name: "w", label: "Width", required: true, length: true, selector: { number: { min: 10, mode: "box" } } },
+      { name: "h", label: "Height", required: true, length: true, selector: { number: { min: 10, mode: "box" } } },
+      { name: "x", label: "X", required: true, length: true, selector: { number: { mode: "box" } } },
+      { name: "y", label: "Y", required: true, length: true, selector: { number: { mode: "box" } } },
       angleField(),
       {
         name: "dotSize",
@@ -2768,6 +2858,7 @@ export function wallForm(w: Wall): FormSpec {
     name,
     label,
     required: true,
+    length: true,
     selector: { number: { mode: "box" } },
   });
   return {
@@ -2783,16 +2874,18 @@ export function wallForm(w: Wall): FormSpec {
         // wall stops being fully cleared by its own door or window (the
         // doorway mask's cut is sized off the shared WALL_THICKNESS
         // constant, not per-wall — see render.ts's wallThickness).
+        length: true,
         selector: {
-          number: { min: 2, max: MAX_SKIN_WALL_WIDTH, step: 1, mode: "slider", unit_of_measurement: CANVAS_UNITS },
+          number: { min: 2, max: MAX_SKIN_WALL_WIDTH, step: 1, mode: "slider" },
         },
       },
       {
         name: "height",
         label: "Height",
         helper: "Override height for 3D view (leave empty to use default card wall height)",
+        length: true,
         selector: {
-          number: { min: 0, max: MAX_WALL_HEIGHT, step: 1, mode: "slider", unit_of_measurement: CANVAS_UNITS },
+          number: { min: 0, max: MAX_WALL_HEIGHT, step: 1, mode: "slider" },
         },
       },
       // Issue #182. A dropdown rather than a switch: a railing is one kind of
@@ -2829,21 +2922,39 @@ export function wallForm(w: Wall): FormSpec {
 }
 
 export function projectForm(c: FloorplanCardConfig): FormSpec {
+  const unit = lengthUnitOf(c);
+  const grid = c.grid ?? DEFAULT_GRID;
   return {
     fields: [
       { name: "title", label: "Title", selector: { text: {} } },
-      { name: "width", label: "Canvas width", required: true, selector: { number: { min: 1, mode: "box" } } },
-      { name: "height", label: "Canvas height", required: true, selector: { number: { min: 1, mode: "box" } } },
+      { name: "width", label: "Canvas width", required: true, length: true, selector: { number: { min: 1, mode: "box" } } },
+      { name: "height", label: "Canvas height", required: true, length: true, selector: { number: { min: 1, mode: "box" } } },
       {
         name: "grid",
         label: "Grid size",
         required: true,
-        helper: `Gap between grid lines, in canvas units (canvas is ${c.width}×${c.height}). Smaller = finer grid.`,
+        length: true,
+        helper: `One grid square on the plan: ${formatLength(grid, unit)} at 100%. The editor draws a larger multiple of it as you zoom out, and says which beside the plan.`,
         selector: { number: { min: 1, mode: "box" } },
       },
+      {
+        // Metric and imperial in one control: it is one choice, and a list that
+        // names the unit says more than a switch that says "metric".
+        name: "units",
+        label: "Units",
+        helper: "What lengths are shown and typed in. The plan keeps its own measurements — changing this changes the display only",
+        selector: dropdown(
+          opt("mm", "Millimetres (mm)"),
+          opt("cm", "Centimetres (cm)"),
+          opt("m", "Metres (m)"),
+          opt("in", "Inches (in)"),
+          opt("ft", "Feet (ft)")
+        ),
+      },
     ],
-    data: { title: c.title ?? "", width: c.width, height: c.height, grid: c.grid ?? DEFAULT_GRID },
-    toPatch: identity,
+    data: { title: c.title ?? "", width: c.width, height: c.height, grid, units: unit },
+    // Untouched plans stay in centimetres without saying so.
+    toPatch: (p) => ("units" in p && p.units === DEFAULT_LENGTH_UNIT ? { ...p, units: undefined } : p),
   };
 }
 
@@ -2881,30 +2992,166 @@ export function projectPressForm(c: FloorplanCardConfig): FormSpec {
 }
 
 /**
- * Project-level replay toggle. Keeps replay optional and explicit in config.
+ * Project-level replay settings. Keeps replay optional and explicit in config.
+ *
+ * The window and speed appear only while replay is on: they describe a panel
+ * that is not drawn otherwise. They stay in the config when the toggle goes
+ * off, because switching off must not lose the settings someone chose.
  */
 export function projectReplayForm(c: FloorplanCardConfig): FormSpec {
   const enabled = c.historyReplay?.enabled ?? false;
-  return {
-    fields: [
+  const fields: FormField[] = [
+    {
+      name: "historyReplayEnabled",
+      label: "Enable history replay",
+      helper: "Shows replay controls and loads mapped-entity history from Home Assistant",
+      selector: { boolean: {} },
+    },
+  ];
+  if (enabled) {
+    fields.push(
       {
-        name: "historyReplayEnabled",
-        label: "Enable history replay",
-        helper: "Shows replay controls and loads mapped-entity history from Home Assistant",
-        selector: { boolean: {} },
+        name: "historyReplayLookbackSeconds",
+        label: "Replay window",
+        helper: "Seconds of history the replay opens on. One hour by default",
+        selector: { number: { min: 1, step: 60, mode: "box", unit_of_measurement: "s" } },
       },
-    ],
-    data: { historyReplayEnabled: enabled },
+      {
+        name: "historyReplayDefaultSpeed",
+        label: "Playback speed",
+        helper:
+          "Simulated seconds per real second: 1 is real time. 0 plays the whole window in about 30 seconds",
+        selector: { number: { min: 0, step: 0.25, mode: "box" } },
+      }
+    );
+  }
+  return {
+    fields,
+    data: {
+      historyReplayEnabled: enabled,
+      historyReplayLookbackSeconds:
+        c.historyReplay?.lookbackSeconds ?? DEFAULT_REPLAY_LOOKBACK_SECONDS,
+      historyReplayDefaultSpeed: c.historyReplay?.defaultSpeed ?? 0,
+    },
     toPatch: (p) => {
-      if (!("historyReplayEnabled" in p)) return {};
-      if (!p.historyReplayEnabled) return { historyReplay: undefined };
+      if (
+        !("historyReplayEnabled" in p) &&
+        !("historyReplayLookbackSeconds" in p) &&
+        !("historyReplayDefaultSpeed" in p)
+      )
+        return {};
+      // Merge into the stored object rather than rebuild it. `numericSteps`
+      // and `debug` belong to the same object but have no field here; a fresh
+      // object dropped them every time one of these controls was used.
+      const next: HistoryReplayConfig = { ...c.historyReplay };
+      if ("historyReplayEnabled" in p) {
+        if (p.historyReplayEnabled) next.enabled = true;
+        else delete next.enabled;
+      }
+      if ("historyReplayLookbackSeconds" in p) {
+        const asked = Number(p.historyReplayLookbackSeconds);
+        // One hour is the default, so it stays out of the YAML.
+        if (Number.isFinite(asked) && asked > 0 && asked !== DEFAULT_REPLAY_LOOKBACK_SECONDS)
+          next.lookbackSeconds = asked;
+        else delete next.lookbackSeconds;
+      }
+      if ("historyReplayDefaultSpeed" in p) {
+        const asked = Number(p.historyReplayDefaultSpeed);
+        // 0 is the form's word for "automatic", and the card never runs a
+        // window slower than a quarter of real time.
+        if (Number.isFinite(asked) && asked >= 0.25) next.defaultSpeed = asked;
+        else delete next.defaultSpeed;
+      }
+      const out: Record<string, unknown> = { ...p };
+      delete out.historyReplayEnabled;
+      delete out.historyReplayLookbackSeconds;
+      delete out.historyReplayDefaultSpeed;
       return {
-        historyReplay: {
-          enabled: true,
-          lookbackSeconds: c.historyReplay?.lookbackSeconds,
-          defaultSpeed: c.historyReplay?.defaultSpeed,
-        },
+        ...out,
+        historyReplay: Object.values(next).some((value) => value !== undefined) ? next : undefined,
       };
+    },
+  };
+}
+
+/** The five metrics a floor summary can show, in the order they are written. */
+const FLOOR_SUMMARY_METRIC_FIELDS = [
+  ["floorSummaryTemperature", "temperature", "Temperature", "Average of the floor's thermometers"],
+  ["floorSummaryHumidity", "humidity", "Humidity", "Average of the floor's humidity sensors"],
+  ["floorSummaryPresence", "presence", "Presence", "Occupied or not, from the floor's presence sensors"],
+  ["floorSummaryLights", "lights", "Lights", "How many lights are on"],
+  ["floorSummaryWindows", "windows", "Windows", "How many openings are open"],
+] as const;
+
+/**
+ * Card-level floor summary settings (issue #234): which figures the switcher
+ * buttons show and how precise the temperature is.
+ *
+ * One switch per metric rather than a multi-select, because the editor's plain
+ * fallback has no multi-select. The five write one `metrics` array, so the
+ * stored shape is still the documented list.
+ */
+export function projectFloorSummaryForm(c: FloorplanCardConfig): FormSpec {
+  const summary = c.floorSummary;
+  const shown = summary?.metrics ?? DEFAULT_FLOOR_SUMMARY_METRICS;
+  const fields: FormField[] = FLOOR_SUMMARY_METRIC_FIELDS.map(([name, , label, helper]) => ({
+    name,
+    label,
+    helper,
+    selector: { boolean: {} },
+  }));
+  fields.push({
+    name: "floorSummaryDecimals",
+    label: "Temperature decimals",
+    helper: "Decimal places for the averaged temperature, 0 to 4",
+    selector: { number: { min: 0, max: 4, step: 1, mode: "box" } },
+  });
+  return {
+    fields,
+    data: {
+      ...Object.fromEntries(
+        FLOOR_SUMMARY_METRIC_FIELDS.map(([name, metric]) => [name, shown.includes(metric)])
+      ),
+      floorSummaryDecimals: summary?.decimals ?? DEFAULT_FLOOR_SUMMARY_DECIMALS,
+    },
+    toPatch: (p) => {
+      const out: Record<string, unknown> = { ...p };
+      let metrics = [...shown];
+      let metricsChanged = false;
+      for (const [name, metric] of FLOOR_SUMMARY_METRIC_FIELDS) {
+        if (!(name in p)) continue;
+        metricsChanged = true;
+        metrics = p[name]
+          ? [...metrics.filter((m) => m !== metric), metric]
+          : metrics.filter((m) => m !== metric);
+        delete out[name];
+      }
+      // Keep the documented order, whatever order the switches were used in.
+      if (metricsChanged)
+        metrics = DEFAULT_FLOOR_SUMMARY_METRICS.filter((metric) => metrics.includes(metric));
+      const decimalsChanged = "floorSummaryDecimals" in p;
+      const askedDecimals = Number(p.floorSummaryDecimals);
+      delete out.floorSummaryDecimals;
+      if (metricsChanged || decimalsChanged) {
+        const next: FloorSummaryCardConfig = { ...summary };
+        if (metricsChanged) {
+          // All five is the default, so it stays out of the YAML.
+          if (metrics.length === DEFAULT_FLOOR_SUMMARY_METRICS.length) delete next.metrics;
+          else next.metrics = metrics;
+        }
+        if (decimalsChanged) {
+          const rounded = Number.isFinite(askedDecimals)
+            ? Math.min(4, Math.max(0, Math.round(askedDecimals)))
+            : DEFAULT_FLOOR_SUMMARY_DECIMALS;
+          // One decimal is the default, so it stays out of the YAML too.
+          if (rounded === DEFAULT_FLOOR_SUMMARY_DECIMALS) delete next.decimals;
+          else next.decimals = rounded;
+        }
+        out.floorSummary = Object.values(next).some((value) => value !== undefined)
+          ? next
+          : undefined;
+      }
+      return out;
     },
   };
 }
@@ -3002,6 +3249,16 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
             selector: { number: { min: 0, max: MAX_WALL_HEIGHT, step: 1, mode: "box" } },
           }] : []),
         ] : []),
+        // The whole house at once. Offered only in 3D, where there is a height
+        // to stack floors in; the default keeps every existing plan on the
+        // active floor alone.
+        {
+          name: "overview",
+          label: "Floors overview",
+          helper:
+            "Stand every floor in one 3D view, each with its roof on top. Roof-anchored panels show on the roof, so rooftop equipment keeps its readings",
+          selector: { boolean: {} },
+        },
         {
           name: "wallHeight",
           label: "Wall height",
@@ -3104,6 +3361,17 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
           "Seconds on each room before moving to the next. 0 only ever moves when asked; any tap or key press starts the count again, so it never moves under someone using the card",
         selector: { number: { min: 0, max: MAX_FOCUS_INTERVAL, step: 1, mode: "box", unit_of_measurement: "s" } },
       },
+      // The tour only exists while room focus does, so its order is asked for
+      // only then. Rooms are named by area id, the id the plan stores.
+      ...(normalizeRoomFocus(c.roomFocus)
+        ? [{
+            name: "roomFocusRooms",
+            label: "Room order",
+            helper:
+              "Area ids to visit, in order, separated by commas. Empty follows the order the rooms were drawn",
+            selector: { text: {} },
+          }]
+        : []),
       {
         name: "zoomControls",
         label: "Zoom buttons and dragging",
@@ -3128,6 +3396,7 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
       showViewControls: c.showViewControls ?? false,
       showExport: c.showExport ?? false,
       furniture3d: c.furniture3d === true,
+      overview: c.overview === true,
       furnitureSeparateSection: c.furnitureSeparateSection === true,
       furnitureSectionHeight: furnitureSectionHeight({ ...c, furnitureSeparateSection: true }),
       wallHeight: normalizeWallHeight(c.wallHeight),
@@ -3153,6 +3422,7 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
           : DEFAULT_ZOOMED_OVERLAY_SCALE,
       roomFocusControls: normalizeRoomFocus(c.roomFocus)?.controls ?? false,
       roomFocusInterval: (normalizeRoomFocus(c.roomFocus)?.intervalMs ?? 0) / 1000,
+      roomFocusRooms: (normalizeRoomFocus(c.roomFocus)?.rooms ?? []).join(", "),
       zoomControls: c.zoomControls === true,
       offlineStyle: offlineStyleOf(c),
     },
@@ -3185,6 +3455,9 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         out = { ...out, overlayMinWidth: normalizeOverlayMinWidth(out.overlayMinWidth) };
       if ("compactHeader" in out && !out.compactHeader)
         out = { ...out, compactHeader: undefined };
+      // Off is the default, so a plan that drew one floor keeps saying so by
+      // saying nothing.
+      if ("overview" in out && !out.overview) out = { ...out, overview: undefined };
       if ("zoomControls" in out && !out.zoomControls)
         out = { ...out, zoomControls: undefined };
       if ("offlineStyle" in out && out.offlineStyle === DEFAULT_OFFLINE_STYLE)
@@ -3207,7 +3480,11 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
       // did not change is read back off the config rather than reset. A tour
       // written in YAML is carried through — the panel has no field for it,
       // and editing the dwell must not quietly discard it.
-      if ("roomFocusControls" in out || "roomFocusInterval" in out) {
+      if (
+        "roomFocusControls" in out ||
+        "roomFocusInterval" in out ||
+        "roomFocusRooms" in out
+      ) {
         const current = normalizeRoomFocus(c.roomFocus);
         const controls =
           "roomFocusControls" in out ? !!out.roomFocusControls : (current?.controls ?? false);
@@ -3216,18 +3493,25 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
             ? Number(out.roomFocusInterval)
             : (current?.intervalMs ?? 0) / 1000;
         const interval = Number.isFinite(asked) && asked > 0 ? asked : 0;
-        const rooms = current?.rooms;
+        const rooms =
+          "roomFocusRooms" in out
+            ? String(out.roomFocusRooms ?? "")
+                .split(",")
+                .map((id) => id.trim())
+                .filter(Boolean)
+            : (current?.rooms ?? []);
         out = {
           ...out,
           roomFocus:
             !controls && !interval
               ? undefined
-              : controls && !interval && !rooms?.length
+              : controls && !interval && !rooms.length
                 ? // The plain case says so plainly.
                   true
-                : { controls, ...(interval ? { interval } : {}), ...(rooms?.length ? { rooms } : {}) },
+                : { controls, ...(interval ? { interval } : {}), ...(rooms.length ? { rooms } : {}) },
           roomFocusControls: undefined,
           roomFocusInterval: undefined,
+          roomFocusRooms: undefined,
         };
       }
       return out;

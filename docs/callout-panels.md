@@ -72,6 +72,8 @@ floors:
 | `showIn2D` | `boolean` | `true` | Set to `false` to hide the panel in 2D top-down view. |
 | `showIn3D` | `boolean` | `true` | Set to `false` to hide the panel in 3D perspective / stacked view. |
 | `showOnlyWhenZoomed` | `boolean` | `false` | When `true`, only renders when zoomed into the associated room. |
+| `maxWidth` | `number` | `280 px` (CSS cap) | Widest the panel may get, as a percentage of the plan's width (10–100). Set it to keep a list from covering the plan on a phone, e.g. `maxWidth: 28`. Long rows ellipsize inside it. |
+| `fontSize` | `number` | `11` | Reading text size in screen pixels (8–24). Labels, values, units and the title grow together, so a list stays one choice rather than four. Leave it out to print as every panel always has. |
 | `metrics` | `FloorInfoPanelMetric[]` | `[]` | List of metric rows displayed inside the panel. |
 
 ### Metric Options
@@ -105,6 +107,36 @@ In 3D view (`view: 3d`) and multi-floor outdoor stacking:
 - When visible in outside 3D view, roof panels project at the physical roof ridge and eaves elevation, ideal for exterior rooftop telemetry (e.g., solar PV generation, rooftop weather stations), with leader lines connecting directly to the 3D surface point.
 
 ![Spatial Telemetry Callout Panels in 3D Perspective View](img/3d-panels.png)
+
+## Sensor lists on a phone
+
+A panel is the list of a zone's sensors: a title and one row per metric, each with
+the sensor's name and its reading. Two options keep that list usable on a phone,
+where the plan fills a small screen:
+
+```yaml
+panels:
+  - id: kitchen
+    targetType: area
+    targetId: kitchen
+    x: 240
+    'y': 160
+    title: Kitchen
+    maxWidth: 28      # never wider than 28% of the plan
+    fontSize: 14      # bigger readings than the default 11 px
+    metrics:
+      - entity: sensor.kitchen_temperature
+        label: Temperature
+      - entity: sensor.kitchen_humidity
+        label: Humidity
+      - entity: sensor.kitchen_power
+        label: Power
+```
+
+`maxWidth` is a share of the plan rather than a pixel width, so the same list
+covers the same part of the drawing whatever size the card renders at. Both
+options are absent by default: a panel without them prints exactly as it did
+before they existed.
 
 ## Theming & CSS Custom Properties
 

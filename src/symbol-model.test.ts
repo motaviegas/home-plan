@@ -148,9 +148,47 @@ it("ships the complete 35-model catalog, with awnings and curtains retaining the
 it("keeps stairs at 220 cm with ascending treads and clips without rescaling", () => {
   const m = BUILTIN_SYMBOLS.stairs.model3d!;
   expect(m.size.height).toBe(220);
-  expect(m.parts.map(p => p.z1)).toEqual([27.5, 55, 82.5, 110, 137.5, 165, 192.5, 220]);
+  const treads = m.parts.filter(p => p.z1 - p.z0 === 4);
+  expect(treads.map(p => p.z1)).toEqual([27.5, 55, 82.5, 110, 137.5, 165, 192.5, 220]);
   const cut = furnitureModelSolids({ x: 0, y: 0, w: 90, h: 170 }, m, (x, y) => ({ x, y }), 100, "gray");
-  expect(cut.map(p => p.z1)).toEqual([27.5, 55, 82.5, 100, 100, 100, 100, 100]);
+  expect(Math.max(...cut.map(p => p.z1))).toBe(100);
+  // Treads under the cut keep their own thickness; nothing is compressed.
+  expect(cut.filter(p => !p.vertices && p.z1 - p.z0 <= 4 + 1e-9).map(p => p.z1))
+    .toEqual([27.5, 55, 82.5]);
+});
+
+it("gives the stairs a stringer on each side that follows the flight", () => {
+  const m = BUILTIN_SYMBOLS.stairs.model3d!;
+  const stringers = m.parts.filter(p => p.rise);
+  expect(stringers).toHaveLength(2);
+  // One at each edge of the flight, outside the treads.
+  expect(stringers.map(p => Math.min(...p.base.map(([x]) => x)))).toEqual([0, 86]);
+  expect(stringers.every(p => Math.max(...p.base.map(([x]) => x)) - Math.min(...p.base.map(([x]) => x)) === 4)).toBe(true);
+  // The beam climbs with the treads and stays under the last one.
+  expect(stringers[0]!.z0).toBe(0);
+  expect(stringers[0]!.z1 + stringers[0]!.rise!).toBeLessThanOrEqual(m.size.height);
+  const solids = furnitureModelSolids({ x: 0, y: 0, w: 90, h: 170 }, m, (x, y) => ({ x, y }), 400, "gray")
+    .filter(s => s.vertices);
+  expect(solids).toHaveLength(2);
+  for (const s of solids) {
+    // Bottom ring, then head ring: both slope, so the far end stands high.
+    expect(s.vertices!).toHaveLength(8);
+    const climb = (ring: Array<{ z: number }>) => Math.max(...ring.map(v => v.z)) - Math.min(...ring.map(v => v.z));
+    expect(climb(s.vertices!.slice(0, 4))).toBeGreaterThan(150);
+    expect(climb(s.vertices!.slice(4))).toBeGreaterThan(150);
+  }
+});
+
+it("scales the stringer thickness with the placed stair's width", () => {
+  const m = BUILTIN_SYMBOLS.stairs.model3d!;
+  const width = (w: number) => {
+    const s = furnitureModelSolids({ x: 0, y: 0, w, h: 170 }, m, (x, y) => ({ x, y }), 400, "gray")
+      .find(part => part.vertices)!;
+    const xs = s.base.map(p => p.x);
+    return Math.max(...xs) - Math.min(...xs);
+  };
+  expect(width(90)).toBeCloseTo(4);
+  expect(width(180)).toBeCloseTo(8);
 });
 
 it.each(["airHandler", "rug", "waterHeater"])("keeps %s details within the authored dimensions", id => {

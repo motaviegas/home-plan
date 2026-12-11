@@ -27,6 +27,8 @@ import {
   wallForm,
   projectForm,
   projectDisplayForm,
+  projectFloorSummaryForm,
+  projectReplayForm,
   projectPressForm,
   projectSkinForm,
   projectRoomTintsForm,
@@ -1436,9 +1438,15 @@ describe("field suffixes say what the value is measured in (issue #431)", () => 
   const plan = (overlayScale?: "plan" | "fixed") =>
     ({ type: "t", width: 1000, height: 600, overlayScale }) as FloorplanCardConfig;
 
-  it("canvas measures always say units", () => {
-    expect(unit(wallForm(wall), "thickness")).toBe("units");
-    expect(unit(wallForm(wall), "height")).toBe("units");
+  it("canvas measures say units, while a plan length is named by the unit in use", () => {
+    // A wall's own dimensions are plan lengths: the editor names the unit when
+    // it renders them (see `displayFormSpec`), so the spec marks them, not the
+    // suffix. A tracker's dot is a marker size and stays in canvas units.
+    const marked = (name: string) => wallForm(wall).fields.find((x) => x.name === name)!.length;
+    expect(marked("thickness")).toBe(true);
+    expect(marked("height")).toBe(true);
+    expect(marked("x2")).toBe(true);
+    expect(unit(wallForm(wall), "thickness")).toBeUndefined();
     expect(unit(trackerForm({ id: "t", x: 0, y: 0, w: 20, h: 20 } as Tracker), "dotSize")).toBe("units");
   });
 
@@ -1666,6 +1674,18 @@ describe("wallForm / projectForm / floorImageForm", () => {
     expect(projectDisplayForm(base).toPatch({ compactHeader: true })).toEqual({
       compactHeader: true,
     });
+  });
+
+  it("offers the floors overview only in 3D and keeps it out of the YAML when off", () => {
+    const base = { type: "t", width: 1000, height: 600 } as FloorplanCardConfig;
+    // A flat plan has no height to stack in, so the field is not offered there.
+    expect(projectDisplayForm(base).fields.map((f) => f.name)).not.toContain("overview");
+    const iso = projectDisplayForm({ ...base, view: "3d" });
+    expect(iso.fields.map((f) => f.name)).toContain("overview");
+    expect(iso.data.overview).toBe(false);
+    // Off is the default, so it stays out of the YAML until switched on.
+    expect(iso.toPatch({ overview: false })).toEqual({ overview: undefined });
+    expect(iso.toPatch({ overview: true })).toEqual({ overview: true });
   });
 
   it("offline devices default to dimmed, which stays out of the YAML (issue #162)", () => {
@@ -2589,12 +2609,13 @@ describe("every field lands in exactly one panel group", () => {
       "furniture3d",
       "furnitureSeparateSection",
       "furnitureSectionHeight",
+      "overview",
       "wallHeight",
       "wallOpacity",
     ];
     const ROTATION = ["rotation", "rotationPortrait", "rotationLandscape"];
     const SIZE = ["overlayScale", "overlayMinWidth", "compactHeader"];
-    const ROOMS = ["zoomedOverlayAuto", "zoomedOverlayScale", "roomFocusControls", "roomFocusInterval", "zoomControls"];
+    const ROOMS = ["zoomedOverlayAuto", "zoomedOverlayScale", "roomFocusControls", "roomFocusInterval", "roomFocusRooms", "zoomControls"];
     const DEVICES = ["offlineStyle"];
     // Canvas units, so the conditional overlayMinWidth field is produced too,
     // and 3D with detailed furniture cut separately, so the wall fields and
@@ -2607,6 +2628,8 @@ describe("every field lands in exactly one panel group", () => {
       view: "3d",
       furniture3d: true,
       furnitureSeparateSection: true,
+      // The room order is offered only while room focus exists.
+      roomFocus: { controls: true },
     } as FloorplanCardConfig;
     check(projectDisplayForm(cfg).fields, [VIEW, ROTATION, SIZE, ROOMS, DEVICES], "project display");
     // Every slice resolves, and none can emit another's key.
@@ -3089,6 +3112,32 @@ describe("room focus in the display form", () => {
     expect(form.toPatch({ roomFocusInterval: "soon" })).toEqual({ roomFocus: true });
     expect(form.toPatch({ roomFocusInterval: -4 })).toEqual({ roomFocus: true });
   });
+
+  it("reads and writes the visiting order as a comma-separated list", () => {
+    const form = projectDisplayForm({
+      ...base,
+      roomFocus: { controls: true, interval: 5, rooms: ["kitchen", "hall"] },
+    });
+    expect(form.data.roomFocusRooms).toBe("kitchen, hall");
+    expect(form.toPatch({ roomFocusRooms: "hall, kitchen" })).toEqual({
+      roomFocus: { controls: true, interval: 5, rooms: ["hall", "kitchen"] },
+    });
+  });
+
+  it("drops an emptied order and keeps the plain case plain", () => {
+    const form = projectDisplayForm({
+      ...base,
+      roomFocus: { controls: true, rooms: ["kitchen"] },
+    });
+    expect(form.toPatch({ roomFocusRooms: "" })).toEqual({ roomFocus: true });
+  });
+
+  it("offers the order only while room focus exists", () => {
+    expect(projectDisplayForm(base).fields.map((f) => f.name)).not.toContain("roomFocusRooms");
+    expect(projectDisplayForm({ ...base, roomFocus: true }).fields.map((f) => f.name)).toContain(
+      "roomFocusRooms"
+    );
+  });
 });
 
 describe("minimum overlay width in the display form", () => {
@@ -3276,5 +3325,123 @@ describe("zoom controls in the display form (issue #446)", () => {
     expect(
       projectDisplayForm({ ...base, zoomControls: true }).toPatch({ zoomControls: false })
     ).toEqual({ zoomControls: undefined });
+  });
+});
+
+describe("projectReplayForm keeps the settings it does not show", () => {
+  const cfg = (historyReplay?: FloorplanCardConfig["historyReplay"]) =>
+    ({ type: "t", width: 100, height: 100, historyReplay }) as FloorplanCardConfig;
+
+  it("switching replay off and on keeps numericSteps and debug", () => {
+    const original = cfg({
+      enabled: true,
+      lookbackSeconds: 7200,
+      defaultSpeed: 2,
+      numericSteps: 25,
+      debug: true,
+    });
+    const off = projectReplayForm(original).toPatch({ historyReplayEnabled: false });
+    expect(off).toEqual({
+      historyReplay: { lookbackSeconds: 7200, defaultSpeed: 2, numericSteps: 25, debug: true },
+    });
+    // The editor merges the patch into the config; do the same and switch on.
+    const afterOff = { ...original, ...off };
+    const on = projectReplayForm(afterOff).toPatch({ historyReplayEnabled: true });
+    expect(on).toEqual({
+      historyReplay: {
+        enabled: true,
+        lookbackSeconds: 7200,
+        defaultSpeed: 2,
+        numericSteps: 25,
+        debug: true,
+      },
+    });
+  });
+
+  it("adds the window and speed controls only while replay is on", () => {
+    const names = (c: FloorplanCardConfig) => projectReplayForm(c).fields.map((f) => f.name);
+    expect(names(cfg())).toEqual(["historyReplayEnabled"]);
+    expect(names(cfg({ enabled: true }))).toEqual([
+      "historyReplayEnabled",
+      "historyReplayLookbackSeconds",
+      "historyReplayDefaultSpeed",
+    ]);
+  });
+
+  it("writes the window and speed, and leaves the defaults out", () => {
+    const form = projectReplayForm(cfg({ enabled: true }));
+    expect(form.toPatch({ historyReplayLookbackSeconds: 7200 })).toEqual({
+      historyReplay: { enabled: true, lookbackSeconds: 7200 },
+    });
+    expect(form.toPatch({ historyReplayLookbackSeconds: 3600 })).toEqual({
+      historyReplay: { enabled: true },
+    });
+    expect(form.toPatch({ historyReplayDefaultSpeed: 2 })).toEqual({
+      historyReplay: { enabled: true, defaultSpeed: 2 },
+    });
+    expect(form.toPatch({ historyReplayDefaultSpeed: 0 })).toEqual({
+      historyReplay: { enabled: true },
+    });
+  });
+});
+
+describe("projectFloorSummaryForm (issue #234)", () => {
+  const base = { type: "t", width: 1000, height: 600 } as FloorplanCardConfig;
+
+  it("shows all five metrics by default", () => {
+    const data = projectFloorSummaryForm(base).data;
+    expect(data).toMatchObject({
+      floorSummaryTemperature: true,
+      floorSummaryHumidity: true,
+      floorSummaryPresence: true,
+      floorSummaryLights: true,
+      floorSummaryWindows: true,
+      floorSummaryDecimals: 1,
+    });
+  });
+
+  it("writes the metric list in its documented order", () => {
+    expect(projectFloorSummaryForm(base).toPatch({ floorSummaryLights: false })).toEqual({
+      floorSummary: { metrics: ["temperature", "humidity", "presence", "windows"] },
+    });
+    const partial = projectFloorSummaryForm({
+      ...base,
+      floorSummary: { metrics: ["temperature"] },
+    });
+    expect(partial.toPatch({ floorSummaryLights: true })).toEqual({
+      floorSummary: { metrics: ["temperature", "lights"] },
+    });
+  });
+
+  it("keeps all five out of the YAML, but writes none of them", () => {
+    const partial = projectFloorSummaryForm({
+      ...base,
+      floorSummary: { metrics: ["temperature"] },
+    });
+    expect(partial.toPatch({ floorSummaryHumidity: true, floorSummaryPresence: true, floorSummaryLights: true, floorSummaryWindows: true }))
+      .toEqual({ floorSummary: undefined });
+    expect(projectFloorSummaryForm(base).toPatch({ floorSummaryTemperature: false, floorSummaryHumidity: false, floorSummaryPresence: false, floorSummaryLights: false, floorSummaryWindows: false }))
+      .toEqual({ floorSummary: { metrics: [] } });
+  });
+
+  it("writes decimals, clamps them and keeps the default out", () => {
+    const form = projectFloorSummaryForm(base);
+    expect(form.toPatch({ floorSummaryDecimals: 2 })).toEqual({ floorSummary: { decimals: 2 } });
+    expect(form.toPatch({ floorSummaryDecimals: 1 })).toEqual({ floorSummary: undefined });
+    expect(form.toPatch({ floorSummaryDecimals: 9 })).toEqual({ floorSummary: { decimals: 4 } });
+  });
+
+  it("keeps the keys this form does not show", () => {
+    const form = projectFloorSummaryForm({
+      ...base,
+      floorSummary: { enabled: true, decimals: 2 },
+    });
+    expect(form.toPatch({ floorSummaryLights: false })).toEqual({
+      floorSummary: {
+        enabled: true,
+        decimals: 2,
+        metrics: ["temperature", "humidity", "presence", "windows"],
+      },
+    });
   });
 });

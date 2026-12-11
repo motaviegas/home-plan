@@ -67,6 +67,29 @@ and the first thing you do is position it.
 Nothing about the rendered card reads this — it is an editing aid, and `locked: true` in
 the YAML changes nothing a viewer sees.
 
+## Grid, units and measurements
+
+One canvas unit is one centimetre, so a plan 1000 units wide is a house 10 m
+wide. Everything the editor says about a length follows that.
+
+**The grid measures something.** One square stands for the plan's `grid` — 20 cm
+by default — and the editor says which beside the zoom buttons (`1 square =
+50 cm`). A square that would be too small to read on screen is not drawn: the
+editor draws a whole multiple of the plan's grid instead, chosen for the
+current zoom, so zooming out moves from 20 cm squares to 40 cm, 100 cm and so
+on, and zooming back in returns to 20 cm. Every drawn line still falls on a
+snap point, so snagging a wall to a line is the same as snapping it to the
+grid. Snapping itself always follows `grid`, not the drawn step.
+
+**Lengths in the unit you think in.** Set **Project → Plan → Units** to `mm`,
+`cm`, `m`, `in` or `ft`. The editor then shows every length that way — the
+selection header, the dimension boxes for walls, openings, furniture and
+trackers, and the grid label — and accepts what you type in it. The config
+always keeps its canvas units, so switching units changes the display only:
+the same plan in metres, in centimetres or in inches holds the same numbers,
+and switching back and forth never moves a wall. A plan with no `units` key
+reads as centimetres.
+
 ## Tracing over an existing plan
 
 Open **Project → Plan → Trace template** and choose **Load PDF or image…**.
@@ -75,7 +98,7 @@ has its own template. It is editor-only: the template is not saved to YAML and
 is not displayed by the dashboard card.
 
 Use **Set by 2 points** to click the ends of a known length and enter its size in
-canvas units (an ordinary door is 60, a wall is 8, a grid square is 20).
+the plan's unit (an ordinary door is 60 cm, a wall is 8 cm, a grid square is 20 cm).
 Then draw walls over the template. **Move**, position, rotation, width and opacity
 adjust the placement. **Replace** loads another drawing; **Remove** drops it.
 Escape or selecting a drawing tool ends moving or calibration.

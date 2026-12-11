@@ -31,7 +31,9 @@ describe("standalone line art", () => {
     expect(output).not.toContain("#222222");
     if (view === "3d") {
       expect(doc.querySelector(".solid-edges")?.getAttribute("stroke")).toBe(LINE_INK);
-      expect(doc.querySelector(".fp-iso-panel")?.getAttribute("stroke")).toBe(LINE_INK);
+      // The door's leaf is a slab: its faces are paper, their outline is the
+      // solid edges above.
+      expect(doc.querySelector(".fp-iso-leaf .fp-iso-face")?.getAttribute("fill")).toBe("#ffffff");
     } else {
       expect(doc.querySelector(".fp-door-leaf rect")?.getAttribute("fill")).toBe(LINE_INK);
     }

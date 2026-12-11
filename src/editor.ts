@@ -61,6 +61,9 @@ import {
   DEFAULT_RIPPLE_DIRECTION,
   DEFAULT_RIPPLE_WIDTH,
   DEFAULT_TRACKER_DOT_SIZE,
+  DEFAULT_PANEL_FONT_SIZE,
+  panelFontSize,
+  panelMaxWidth,
   configsEqual,
   emptyConfig,
   getFloors,
@@ -80,9 +83,14 @@ import {
   DEFAULT_GLOW_RADIUS,
   MIN_STRIP_LENGTH,
   RECT_AREA_SIDES,
+  lengthUnitOf,
+  type LengthUnit,
 } from "./types";
+import { formatLength } from "./units";
+import { gridLabel, gridStepCm } from "./editor-grid";
 import {
   WALL_THICKNESS,
+  SKYLIGHT_DROP,
   renderOpening,
   renderWallMask,
   imageFitRatio,
@@ -270,6 +278,8 @@ import {
   formSlice,
   actionFieldNames,
   actionYamlPatch,
+  canvasFormPatch,
+  displayFormSpec,
   itemEntityForm,
   itemIdentityForm,
   itemShowStateForm,
@@ -281,6 +291,7 @@ import {
   normalizeFormPatch,
   openingForm,
   projectForm,
+  projectFloorSummaryForm,
   projectDeadSpaceForm,
   projectDisplayForm,
   projectPressForm,
@@ -737,6 +748,12 @@ export class FloorplanCardEditor extends LitElement {
   /** Last observed/editor-driven pan; viewport changes can clamp it without user input. */
   private _canvasScroll?: { left: number; top: number; width: number; height: number };
   private _numberDraft?: { form: HTMLElement; name: string; value: unknown };
+  /**
+   * The stage's measured width in CSS pixels — the plan's width on screen.
+   * The visible grid needs it (with the zoom) to pick a readable step. Not a
+   * `@state`: it only asks for a render when the step it implies changes.
+   */
+  private _stagePx = 0;
 
   private _drag: Drag | null = null;
   /**
@@ -1300,8 +1317,10 @@ export class FloorplanCardEditor extends LitElement {
   private _observeStage(): void {
     const stage = this.renderRoot.querySelector(".stage");
     if (stage === this._observedStage || typeof ResizeObserver === "undefined") return;
-    const setWidth = (el: Element, width: number) =>
+    const setWidth = (el: Element, width: number) => {
       el.querySelector<HTMLElement>(":scope > .items")?.style.setProperty("--fp-sw", `${width}px`);
+      this._noteStagePx(width);
+    };
     this._stageResize ??= new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1];
       setWidth(entry.target, entry.contentRect.width);
@@ -1313,6 +1332,18 @@ export class FloorplanCardEditor extends LitElement {
     // first frame already has the unit rather than the 1px fallback.
     setWidth(stage, stage.getBoundingClientRect().width);
     this._stageResize.observe(stage);
+  }
+
+  /**
+   * Remember how wide the plan is on screen. The visible grid step follows it:
+   * a resize (or a zoom, which resizes the stage) can take the squares below
+   * the readable minimum, and the grid has to coarsen in the same breath.
+   */
+  private _noteStagePx(px: number): void {
+    if (!(px > 0) || Math.round(px) === Math.round(this._stagePx)) return;
+    const before = this._gridStep;
+    this._stagePx = px;
+    if (this._gridStep !== before) this.requestUpdate();
   }
 
   protected updated(): void {
@@ -1359,6 +1390,27 @@ export class FloorplanCardEditor extends LitElement {
 
   private get grid(): number {
     return this._config.grid ?? DEFAULT_GRID;
+  }
+
+  /** The unit lengths are shown and typed in — presentation only, see `units.ts`. */
+  private get _lengthUnit(): LengthUnit {
+    return lengthUnitOf(this._config);
+  }
+
+  /** Screen pixels one canvas unit (one centimetre) takes at the current zoom. */
+  private get _pxPerCanvasUnit(): number {
+    const width = this._config.width;
+    const px = this._stagePx || (this._canvasWrap?.clientWidth ?? 0) * this._zoom;
+    return width > 0 && px > 0 ? px / width : 0;
+  }
+
+  /**
+   * The step the grid is drawn at, in canvas units: the plan's own grid, or a
+   * whole multiple of it when the squares would be too small to read. See
+   * `editor-grid.ts`. Snapping still uses {@link grid}, not this.
+   */
+  private get _gridStep(): number {
+    return gridStepCm(this.grid, this._pxPerCanvasUnit);
   }
 
   /**
@@ -3768,13 +3820,14 @@ export class FloorplanCardEditor extends LitElement {
         "furniture3d",
         "furnitureSeparateSection",
         "furnitureSectionHeight",
+        "overview",
         "wallHeight",
         "wallOpacity",
       ],
     ],
     ["Rotation", ["rotation", "rotationPortrait", "rotationLandscape"]],
     ["Size", ["overlayScale", "overlayMinWidth", "compactHeader"]],
-    ["Rooms", ["zoomedOverlayAuto", "zoomedOverlayScale", "roomFocusControls", "roomFocusInterval", "zoomControls"]],
+    ["Rooms", ["zoomedOverlayAuto", "zoomedOverlayScale", "roomFocusControls", "roomFocusInterval", "roomFocusRooms", "zoomControls"]],
   ] as const;
 
   private static readonly TRACKER_GROUPS = [
@@ -4473,7 +4526,7 @@ export class FloorplanCardEditor extends LitElement {
     switch (sel.kind) {
       case "wall": {
         const w = f.walls.find((x) => x.id === sel.id);
-        return w ? `Wall · ${Math.round(Math.hypot(w.x2 - w.x1, w.y2 - w.y1))} units` : "Wall";
+        return w ? `Wall · ${formatLength(Math.hypot(w.x2 - w.x1, w.y2 - w.y1), this._lengthUnit)}` : "Wall";
       }
       case "opening": {
         const o = f.openings.find((x) => x.id === sel.id);
@@ -4482,9 +4535,9 @@ export class FloorplanCardEditor extends LitElement {
         // that is the pair you are adjusting — one number for a rectangle
         // reads as half an answer.
         if (openingIsSkylight(o))
-          return `Skylight · ${Math.round(o.length)}×${Math.round(skylightWidth(o))}`;
+          return `Skylight · ${formatLength(o.length, this._lengthUnit)}×${formatLength(skylightWidth(o), this._lengthUnit)}`;
         const name = o.type === "door" ? "Door" : openingIsPassage(o) ? "Passage" : "Window";
-        return `${name} · ${Math.round(o.length)} units`;
+        return `${name} · ${formatLength(o.length, this._lengthUnit)}`;
       }
       case "item": {
         const it = f.items.find((x) => x.id === sel.id);
@@ -4500,7 +4553,7 @@ export class FloorplanCardEditor extends LitElement {
         const fu = f.furniture.find((x) => x.id === sel.id);
         if (!fu) return "Furniture";
         const label = furnitureLabel(fu.type, this._symbols());
-        return `${label.charAt(0).toUpperCase()}${label.slice(1)} · ${Math.round(fu.w)}×${Math.round(fu.h)}`;
+        return `${label.charAt(0).toUpperCase()}${label.slice(1)} · ${formatLength(fu.w, this._lengthUnit)}×${formatLength(fu.h, this._lengthUnit)}`;
       }
       case "area": {
         const a = (f.areas ?? []).find((x) => x.id === sel.id);
@@ -4520,7 +4573,7 @@ export class FloorplanCardEditor extends LitElement {
       }
       default: {
         const tr = (f.trackers ?? []).find((x) => x.id === sel.id);
-        return tr ? `Tracker · ${Math.round(tr.w)}×${Math.round(tr.h)}` : "Tracker";
+        return tr ? `Tracker · ${formatLength(tr.w, this._lengthUnit)}×${formatLength(tr.h, this._lengthUnit)}` : "Tracker";
       }
     }
   }
@@ -4530,7 +4583,9 @@ export class FloorplanCardEditor extends LitElement {
 
   private _renderGrid(): TemplateResult[] {
     const { width, height } = this._config;
-    const g = this.grid;
+    // The drawn step, not the config grid: a square must stay a readable
+    // real measure at any zoom (see `_gridStep`).
+    const g = this._gridStep;
     // This runs on every render — including every pointermove while drawing
     // or dragging. The grid only depends on canvas size + spacing, so return
     // the same template array until one of those changes; Lit then sees
@@ -4823,17 +4878,20 @@ export class FloorplanCardEditor extends LitElement {
   }
 
   /**
-   * What "units" are, said in the parts the editor draws — the scale a plan is
-   * calibrated to is the same one every door, window and wall is measured in,
-   * so a door clicked on the plan and typed as 60 fits the editor's own door.
+   * What a length means here, said in the parts the editor draws — the scale a
+   * plan is calibrated to is the same one every door, window and wall is
+   * measured in, so a door clicked on the plan and typed as 60 fits the
+   * editor's own door. Shown in the plan's unit (Project → Units), because
+   * that is the number the person will type.
    */
   private _unitsHint(): string {
+    const unit = this._lengthUnit;
     const opening = this._defaultOpeningLength;
     const wall = this._defaultWallThickness ?? WALL_THICKNESS;
     return (
-      `Units are the editor's own measure, the same for every part: a door or window is ` +
-      `${opening}, a wall ${wall} thick, one grid square ${this.grid}. Scale the plan so ` +
-      `its doors measure ${opening} and new doors, windows and walls fit it.`
+      `Every length shares one unit: a door or window is ${formatLength(opening, unit)}, a wall ` +
+      `${formatLength(wall, unit)} thick, one grid square ${formatLength(this.grid, unit)}. ` +
+      `Scale the plan so its doors measure ${formatLength(opening, unit)} and new doors, windows and walls fit it.`
     );
   }
 
@@ -5802,6 +5860,44 @@ export class FloorplanCardEditor extends LitElement {
                                 ["binary_sensor", "input_boolean", "person", "device_tracker"]
                               )}
                             </div>
+                            <div class="pop-row">
+                              <label>Custom text</label>
+                              <input
+                                type="text"
+                                aria-label="Summary custom text"
+                                placeholder="{temp} · {humidity}"
+                                .value=${floor?.summary?.customText ?? ""}
+                                @change=${(e: Event) =>
+                                  this._commitFloor({
+                                    summary: {
+                                      ...floor?.summary,
+                                      customText:
+                                        (e.target as HTMLInputElement).value.trim() || undefined,
+                                    },
+                                  })}
+                              />
+                            </div>
+                            <div class="pop-row">
+                              <label>Exclude entities</label>
+                              <input
+                                type="text"
+                                aria-label="Summary exclude entities"
+                                placeholder="sensor.garage_temperature"
+                                .value=${(floor?.summary?.excludeEntities ?? []).join(", ")}
+                                @change=${(e: Event) => {
+                                  const ids = (e.target as HTMLInputElement).value
+                                    .split(",")
+                                    .map((id) => id.trim())
+                                    .filter(Boolean);
+                                  this._commitFloor({
+                                    summary: {
+                                      ...floor?.summary,
+                                      excludeEntities: ids.length ? ids : undefined,
+                                    },
+                                  });
+                                }}
+                              />
+                            </div>
                           `
                         : nothing}
                     `;
@@ -6083,6 +6179,9 @@ export class FloorplanCardEditor extends LitElement {
             </div>`
           : nothing}
         <div class="zoom-overlay">
+          <span class="grid-scale"
+            title="One grid square. The editor draws a larger multiple as you zoom out, so the grid always measures something."
+            >${gridLabel(this._gridStep, this._lengthUnit)}</span>
           <button aria-label="Zoom out" title="Zoom out" @click=${() => this._setZoom(this._zoom - 0.25)}>
             <ha-icon icon="mdi:minus"></ha-icon>
           </button>
@@ -6152,14 +6251,19 @@ export class FloorplanCardEditor extends LitElement {
       return html`${rest.length ? this._renderForm({ ...spec, fields: rest }, apply) : nothing}
         ${this._renderActionYaml(spec, actionNames, apply)}`;
     }
+    // Lengths are shown and typed in the plan's own unit (Project → Units).
+    // `shown` carries the display numbers and ranges; the patch converts them
+    // back, so the config never leaves its canvas units (see `units.ts`).
+    const unit = this._lengthUnit;
+    const shown = displayFormSpec(spec, unit);
     if (customElements.get("ha-form")) {
       const draft = this._numberDraft;
-      const data = draft?.form.isConnected && spec.fields.some((field) => field.name === draft.name)
-        ? { ...spec.data, [draft.name]: draft.value } : spec.data;
+      const data = draft?.form.isConnected && shown.fields.some((field) => field.name === draft.name)
+        ? { ...shown.data, [draft.name]: draft.value } : shown.data;
       return html`<ha-form
         .hass=${this.hass}
         .data=${data}
-        .schema=${spec.fields}
+        .schema=${shown.fields}
         .computeLabel=${formLabel}
         .computeHelper=${formHelper}
         @focusout=${(ev: FocusEvent) => {
@@ -6172,9 +6276,9 @@ export class FloorplanCardEditor extends LitElement {
           // ha-form re-fires a consolidated event (detail.value = full data
           // object); keep it from bubbling out into HA's dialog.
           ev.stopPropagation();
-          const raw = diffFormValue(data, ev.detail.value as Record<string, unknown>, spec.fields);
+          const raw = diffFormValue(data, ev.detail.value as Record<string, unknown>, shown.fields);
           const changed = Object.keys(raw);
-          const field = changed.length === 1 ? spec.fields.find((f) => f.name === changed[0]) : undefined;
+          const field = changed.length === 1 ? shown.fields.find((f) => f.name === changed[0]) : undefined;
           const form = ev.currentTarget as HTMLElement;
           // HA emits on every keystroke. Keep an in-progress number in its
           // input while the config uses the normalized value: otherwise the
@@ -6184,7 +6288,7 @@ export class FloorplanCardEditor extends LitElement {
             this._numberDraft = { form, name: field.name, value: raw[field.name] };
             this.requestUpdate();
           }
-          const patch = normalizeFormPatch(raw, spec.fields);
+          const patch = normalizeFormPatch(canvasFormPatch(raw, shown.fields, unit), spec.fields);
           const names = Object.keys(patch);
           if (!names.length) return;
           const live =
@@ -6193,8 +6297,8 @@ export class FloorplanCardEditor extends LitElement {
         }}
       ></ha-form>`;
     }
-    return html`${spec.fields.map((f) => this._renderFallbackField(spec, f, apply))}
-      ${spec.fields.some((field) => "ui_action" in field.selector)
+    return html`${shown.fields.map((f) => this._renderFallbackField(shown, spec, f, apply))}
+      ${shown.fields.some((field) => "ui_action" in field.selector)
         ? html`<p class="hint action-editor-note">Edit tap, hold and double-tap actions in the Home Assistant editor.</p>`
         : nothing}`;
   }
@@ -6263,24 +6367,32 @@ export class FloorplanCardEditor extends LitElement {
     </div>`;
   }
 
+  /**
+   * One plain-input edit. `shown` is the spec as the field showed it (display
+   * units); `spec` is the same form in canvas units, which is what the patch
+   * and its ranges are built from.
+   */
   private _applyFallback(
+    shown: FormSpec,
     spec: FormSpec,
     field: FormField,
     value: unknown,
     live: boolean,
     apply: (patch: Record<string, unknown>, live: boolean) => void
   ): void {
-    const patch = normalizeFormPatch({ [field.name]: value }, spec.fields);
+    const canvas = canvasFormPatch({ [field.name]: value }, shown.fields, this._lengthUnit);
+    const patch = normalizeFormPatch(canvas, spec.fields);
     if (field.name in patch) apply(spec.toPatch(patch), live && isLiveField(field));
   }
 
   /** One plain-input row per schema field — the outside-HA / load-failure path. */
   private _renderFallbackField(
+    shown: FormSpec,
     spec: FormSpec,
     f: FormField,
     apply: (patch: Record<string, unknown>, live: boolean) => void
   ): TemplateResult {
-    const value = spec.data[f.name];
+    const value = shown.data[f.name];
     const sel = f.selector;
     if ("select" in sel) {
       const select = sel.select as {
@@ -6300,7 +6412,7 @@ export class FloorplanCardEditor extends LitElement {
             list=${listId}
             .value=${String(value ?? "")}
             @change=${(e: Event) =>
-              this._applyFallback(spec, f, (e.target as HTMLInputElement).value, false, apply)}
+              this._applyFallback(shown, spec, f, (e.target as HTMLInputElement).value, false, apply)}
           />
           <datalist id=${listId}>
             ${options.map((o) => html`<option value=${o.value}></option>`)}
@@ -6312,7 +6424,7 @@ export class FloorplanCardEditor extends LitElement {
         <select id=${`field-${f.name}`}
           .value=${String(value ?? "")}
           @change=${(e: Event) =>
-            this._applyFallback(spec, f, (e.target as HTMLSelectElement).value, false, apply)}
+            this._applyFallback(shown, spec, f, (e.target as HTMLSelectElement).value, false, apply)}
         >
           ${options.map(
             (o) => html`<option value=${o.value} ?selected=${o.value === value}>${o.label}</option>`
@@ -6327,7 +6439,7 @@ export class FloorplanCardEditor extends LitElement {
           type="checkbox"
           .checked=${!!value}
           @change=${(e: Event) =>
-            this._applyFallback(spec, f, (e.target as HTMLInputElement).checked, false, apply)}
+            this._applyFallback(shown, spec, f, (e.target as HTMLInputElement).checked, false, apply)}
         />
       </div>`;
     }
@@ -6344,7 +6456,7 @@ export class FloorplanCardEditor extends LitElement {
               step=${n.step ?? 1}
               .value=${String(value ?? n.min ?? 0)}
               @input=${(e: Event) =>
-                this._applyFallback(spec, f, Number((e.target as HTMLInputElement).value), true, apply)}
+                this._applyFallback(shown, spec, f, Number((e.target as HTMLInputElement).value), true, apply)}
             />`
           : nothing}
         <input id=${`field-${f.name}`}
@@ -6357,6 +6469,7 @@ export class FloorplanCardEditor extends LitElement {
           @change=${(e: Event) => {
             const input = e.target as HTMLInputElement;
             this._applyFallback(
+              shown,
               spec,
               f,
               input.value === "" ? undefined : Number(input.value),
@@ -6365,7 +6478,7 @@ export class FloorplanCardEditor extends LitElement {
             );
             // An invalid required value is dropped by normalizeFormPatch —
             // re-sync the box so it never shows a value that wasn't stored.
-            input.value = String(spec.data[f.name] ?? "");
+            input.value = String(shown.data[f.name] ?? "");
           }}
         />
       </div>`;
@@ -6379,7 +6492,7 @@ export class FloorplanCardEditor extends LitElement {
         <label for=${`field-${f.name}`}>${f.label}</label>
         ${this._renderEntityPicker(
           String(value ?? ""),
-          (v) => this._applyFallback(spec, f, v, false, apply),
+          (v) => this._applyFallback(shown, spec, f, v, false, apply),
           entitySel.filter?.[0]?.domain,
           entitySel.include_entities,
           `field-${f.name}`
@@ -6394,7 +6507,8 @@ export class FloorplanCardEditor extends LitElement {
           placeholder=${(sel.icon as { placeholder?: string }).placeholder ?? "mdi:…"}
           .value=${String(value ?? "")}
           @change=${(e: Event) =>
-            this._applyFallback(spec, f, (e.target as HTMLInputElement).value, false, apply)}
+                        this._applyFallback(shown, spec, f, (e.target as HTMLInputElement).value, false, apply)
+          }
         />
       </div>`;
     }
@@ -6406,7 +6520,7 @@ export class FloorplanCardEditor extends LitElement {
         type="text"
         .value=${String(value ?? "")}
         @input=${(e: Event) =>
-          this._applyFallback(spec, f, (e.target as HTMLInputElement).value, true, apply)}
+          this._applyFallback(shown, spec, f, (e.target as HTMLInputElement).value, true, apply)}
       />
     </div>`;
   }
@@ -8149,6 +8263,12 @@ export class FloorplanCardEditor extends LitElement {
           this._renderSwitcherPlacement()
         )}
         ${this._renderGroup(
+          // Which figures the switcher buttons show (issue #234). Card-level,
+          // like the switcher itself, and next to it for the same reason.
+          "Floor summaries",
+          this._renderForm(projectFloorSummaryForm(c), patch)
+        )}
+        ${this._renderGroup(
           // What the floor is, rather than what is drawn under it (issue
           // #433). Same form as the floor image, sliced in two.
           "Floor",
@@ -8212,7 +8332,33 @@ export class FloorplanCardEditor extends LitElement {
                     placeholder: "(black)",
                     onLive: (sunShadeColor) => this._patchConfigLive({ sunShadeColor }),
                     onCommit: (sunShadeColor) => this._patchConfig({ sunShadeColor }),
-                  })}`
+                  })}
+              <div class="row">
+                <label
+                  title="How far a skylight's patch of sun slides from the skylight, as a share of the sun's reach. 0 puts it directly below"
+                  >Skylight drop</label
+                >
+                <input
+                  type="number"
+                  aria-label="Skylight drop"
+                  min="0"
+                  max="4"
+                  step="0.05"
+                  .value=${String(c.skylightDrop ?? SKYLIGHT_DROP)}
+                  @change=${(e: Event) => {
+                    const raw = (e.target as HTMLInputElement).value;
+                    const value = raw === "" ? NaN : Number(raw);
+                    // The default stays out of the YAML, and an unreadable box
+                    // returns to it rather than writing NaN.
+                    this._patchConfig({
+                      skylightDrop:
+                        Number.isFinite(value) && value !== SKYLIGHT_DROP
+                          ? Math.min(4, Math.max(0, value))
+                          : undefined,
+                    });
+                  }}
+                />
+              </div>`
             : nothing
         )}
         ${this._renderGroup(
@@ -8814,7 +8960,7 @@ export class FloorplanCardEditor extends LitElement {
         ${this._renderEssentialForm(itemEntityForm(it, areaEntities), ["entity"], apply)}
         ${this._renderEssentialForm(itemIdentityForm(it), ["name", "showName"], apply)}
         ${this._renderEssentialForm(itemShowStateForm(it), ["showState"], apply)}
-        ${this._renderEssentialForm(itemBadgeForm(it, undefined, this._config.overlayScale), ["size", "angle", "elevationFrom"], apply)}
+        ${this._renderEssentialForm(itemBadgeForm(it, undefined, this._config.overlayScale), ["size", "angle"], apply)}
         ${this._renderItemIconRow(it)}
         ${this._renderRoofChips(roofsOver)}
       `;
@@ -8855,7 +9001,12 @@ export class FloorplanCardEditor extends LitElement {
                 this._config.overlayScale,
                 badgeFillFraction({ fill: true }, itemRawValue(it, it.entity ? this.hass?.states[it.entity] : undefined)) !== undefined
               ),
-              ["badgeMode", "picture", "badgeEntity", "badgeDecimals", "fill", "fillMin", "fillMax"]
+              // The badge's mounting height in the isometric view belongs with
+              // the badge, not in the quick Properties strip: it was named
+              // nowhere here, so the only way to reach it was that strip, and
+              // the page this control is asked for had no such field. Named in
+              // one place only, as every field is (see `expectEveryFieldOnce`).
+              ["badgeMode", "picture", "badgeEntity", "badgeDecimals", "fill", "fillMin", "fillMax", "elevationFrom"]
             ),
             apply
           )
@@ -9579,6 +9730,48 @@ export class FloorplanCardEditor extends LitElement {
         </label>
       </div>
 
+      <!-- Keeping the list off the drawing on a phone: a share of the plan
+           rather than a pixel cap, and a reading size the owner can read. Both
+           empty mean the panel prints exactly as it always has. -->
+      <div class="row">
+        <label>Max width</label>
+        <input
+          type="number"
+          min="10"
+          max="100"
+          step="5"
+          placeholder="Auto"
+          title="Widest the panel may get, as a percentage of the plan's width"
+          .value=${p.maxWidth ?? ""}
+          @change=${(e: Event) =>
+            this._updatePanel(p.id, {
+              maxWidth: panelMaxWidth((e.target as HTMLInputElement).value),
+            })}
+        />
+        <span class="hint">% of the plan</span>
+      </div>
+
+      <div class="row">
+        <label>Reading size</label>
+        <input
+          type="number"
+          min="8"
+          max="24"
+          step="1"
+          placeholder=${String(DEFAULT_PANEL_FONT_SIZE)}
+          title="Reading text size in screen pixels"
+          .value=${p.fontSize ?? ""}
+          @change=${(e: Event) =>
+            this._updatePanel(p.id, {
+              fontSize:
+                panelFontSize((e.target as HTMLInputElement).value) === DEFAULT_PANEL_FONT_SIZE
+                  ? undefined
+                  : panelFontSize((e.target as HTMLInputElement).value),
+            })}
+        />
+        <span class="hint">px</span>
+      </div>
+
       <div class="row wide panel-metric-head">
         <label>Metrics</label>
         <button
@@ -10275,6 +10468,16 @@ export class FloorplanCardEditor extends LitElement {
     .zoom-val-btn {
       min-width: 46px;
       justify-content: center;
+    }
+    /* What one grid square measures. Sits with the zoom controls because it
+       changes with them: the step is chosen for the current zoom. */
+    .grid-scale {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 7px;
+      font-size: 12px;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
     }
     .empty-hint {
       position: absolute;

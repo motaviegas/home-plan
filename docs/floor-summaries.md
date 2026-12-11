@@ -59,8 +59,12 @@ Use `summary.excludeEntities` to exclude specific sensors (for example, a garage
 
 ## Visual Editor Integration
 
+Card-level choices live in the editor under Project → Plan → **Floor summaries**: one switch per metric (`metrics`) and **Temperature decimals** (`decimals`). The five switches write the documented list, so turning them all on stays out of the YAML.
+
 ![Floor Settings Popover](img/floor-summary-popover.png)
 
 1. Click the floor settings button (the cog icon beside the floor name) in the editor header.
 2. Toggle **Summary enabled** with a single click.
 3. When enabled, optional helper entity pickers (**Temp helper**, **Humidity helper**, **Presence helper**) expand immediately if you prefer to use dedicated Home Assistant Min/Max helpers. When disabled, the helpers remain hidden and summary computations for that floor are omitted.
+4. **Custom text** sets `summary.customText`. Use `{temp}`, `{humidity}`, `{presence}`, `{lights}` and `{windows}`.
+5. **Exclude entities** sets `summary.excludeEntities` as a comma-separated list of entity ids.

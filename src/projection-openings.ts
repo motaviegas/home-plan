@@ -12,6 +12,22 @@ import { openingTop, openingSill, type IsoSolid, type Pt } from "./projection";
 /** How far a tilted sash leans in the 3D view (issue #409), in radians. */
 export const TILT_VIEW_ANGLE = Math.PI / 8;
 
+/**
+ * How thick a door's leaf stands in the 3D view, in plan units (cm). A leaf
+ * drawn as a plane is invisible edge-on and reads as a patch of wall when it
+ * is shut in its frame; a slab has faces to shade and an edge to outline.
+ */
+export const DOOR_LEAF_THICKNESS = 4;
+
+/**
+ * How far a shut door's leaf stands off its frame in the 3D view, in radians.
+ * Exactly shut, a wall-coloured leaf lies in the wall it was cut from and
+ * reads as a patch of wall rather than as a door; a little open, it reads as
+ * a leaf from every corner. The angle grows from here to 90° as the door
+ * opens, so the entity's travel still drives it — the 2D plan is untouched.
+ */
+export const DOOR_AJAR_ANGLE = (Math.PI * 25) / 180;
+
 export function openingSolids(
   o: Opening,
   style: OpeningStyle,
@@ -38,31 +54,67 @@ export function openingSolids(
     y *= o.flipV ? -1 : 1;
     return map(o.x + x * Math.cos(rad) - y * Math.sin(rad), o.y + x * Math.sin(rad) + y * Math.cos(rad));
   };
+  /** The infill layers a door's `panels` describe, bottom to top, with their shares. */
+  const infill = (bottom: number, top: number) => {
+    const panels = o.type === "door" && Array.isArray(o.panels) ? o.panels.slice(0, 8) : [];
+    const weights = panels.map(p => typeof p?.height === "number" && Number.isFinite(p.height) && p.height > 0 ? p.height : 1);
+    const total = weights.reduce((a, b) => a + b, 0);
+    let z = bottom;
+    return panels.map((p, i) => {
+      const next = z + (top - bottom) * weights[i]! / total;
+      const layer = { z0: z, z1: next, glazed: p?.material === "glass" };
+      z = next;
+      return layer;
+    });
+  };
   const pane = (
     x1: number, y1: number, x2: number, y2: number,
     paint = color, bottom = z0, top = z1, glass = glazed, subdivide = true,
   ) => {
     if (top <= bottom) return;
-    const panels = o.type === "door" && Array.isArray(o.panels) ? o.panels.slice(0, 8) : [];
-    if (panels.length && subdivide) {
-      const weights = panels.map(p => typeof p?.height === "number" && Number.isFinite(p.height) && p.height > 0 ? p.height : 1);
-      const total = weights.reduce((a, b) => a + b, 0);
-      let z = bottom;
-      panels.forEach((p, i) => {
-        const next = z + (top - bottom) * weights[i] / total;
-        out.push({ kind: "panel", id: o.id, base: [at(x1, y1), at(x2, y2)], z0: z, z1: next,
-          color: paint, glazed: p?.material === "glass", framed: true });
-        z = next;
-      });
+    const panels = subdivide ? infill(bottom, top) : [];
+    if (panels.length) {
+      for (const p of panels) out.push({ kind: "panel", id: o.id, base: [at(x1, y1), at(x2, y2)],
+        z0: p.z0, z1: p.z1, color: paint, glazed: p.glazed, framed: true });
     } else out.push({ kind: "panel", id: o.id, base: [at(x1, y1), at(x2, y2)], z0: bottom, z1: top, color: paint, glazed: glass });
   };
+  /**
+   * A hinged leaf, as a slab of {@link DOOR_LEAF_THICKNESS}. Its footprint is
+   * the leaf line, thickened across it, so the leaf has a face and an edge to
+   * shade instead of being a plane a viewer sees edge-on.
+   */
+  const leaf = (
+    x1: number, y1: number, x2: number, y2: number,
+    paint = color, bottom = z0, top = z1, glass = glazed, subdivide = true,
+  ) => {
+    if (top <= bottom) return;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    const t = len > 1e-6 ? DOOR_LEAF_THICKNESS / 2 : 0;
+    const nx = len > 1e-6 ? (-dy / len) * t : 0;
+    const ny = len > 1e-6 ? (dx / len) * t : 0;
+    const base = [at(x1 + nx, y1 + ny), at(x2 + nx, y2 + ny), at(x2 - nx, y2 - ny), at(x1 - nx, y1 - ny)];
+    const panels = subdivide ? infill(bottom, top) : [];
+    if (panels.length) {
+      for (const p of panels) out.push({ kind: "leaf", id: o.id, base, z0: p.z0, z1: p.z1,
+        color: paint, glazed: p.glazed });
+    } else out.push({ kind: "leaf", id: o.id, base, z0: bottom, z1: top, color: paint, glazed: glass });
+  };
   const swing = (left: number, right: number, width: number, a: number, b: number,
-    paint = color, paint2 = color2, side = -1, glass = glazed, offset = 0, subdivide = true) => {
-    const ra = a * Math.PI / 2;
-    pane(left, offset, left + width * Math.cos(ra), offset + side * width * Math.sin(ra), paint, z0, z1, glass, subdivide);
+    paint = color, paint2 = color2, side = -1, glass = glazed, offset = 0, subdivide = true, slab = false) => {
+    // A door's own leaf is a slab; a window sash, a shutter and a sliding
+    // panel stay flat panes, as the flat symbol draws them.
+    const draw = slab ? leaf : pane;
+    // A shut door keeps a readable angle instead of lying flat in the wall.
+    const angle = (v: number) => slab
+      ? DOOR_AJAR_ANGLE + v * (Math.PI / 2 - DOOR_AJAR_ANGLE)
+      : v * Math.PI / 2;
+    const ra = angle(a);
+    draw(left, offset, left + width * Math.cos(ra), offset + side * width * Math.sin(ra), paint, z0, z1, glass, subdivide);
     if (right > left) {
-      const rb = b * Math.PI / 2;
-      pane(right, offset, right - width * Math.cos(rb), offset + side * width * Math.sin(rb), paint2, z0, z1, glass, subdivide);
+      const rb = angle(b);
+      draw(right, offset, right - width * Math.cos(rb), offset + side * width * Math.sin(rb), paint2, z0, z1, glass, subdivide);
     }
   };
 
@@ -121,11 +173,11 @@ export function openingSolids(
         pane(half, 0, half - width * Math.cos(rb), -width * Math.sin(rb), color2);
       }
     } else {
-      swing(-half, two ? half : -half, width, amount, amount2);
+      swing(-half, two ? half : -half, width, amount, amount2, color, color2, -1, glazed, 0, true, o.type === "door");
     }
     if (!two && width < o.length) pane(-half + width, 0, half, 0, cssColor(style.color), z0, z1, true);
   } else if (motion === "fixed") {
-    pane(-half, 0, half, 0, cssColor(style.color));
+    (o.type === "door" ? leaf : pane)(-half, 0, half, 0, cssColor(style.color));
   } else if (motion === "roll") {
     pane(-half, 0, half, 0, color, z0 + (z1 - z0) * amount, z1, false);
   } else if (motion === "awning") {

@@ -868,3 +868,70 @@ describe("collectWatchedEntities with panels", () => {
     expect(watched.has("sensor.solar_power")).toBe(true);
   });
 });
+
+/**
+ * Presentation options a sensor list needs on a small screen: a cap as a
+ * share of the plan instead of a pixel width, and a reading size big enough
+ * to read. Both are opt-in, so every existing panel is untouched.
+ */
+describe("panel presentation (maxWidth, fontSize)", () => {
+  const withPanel = (panel: Partial<FloorInfoPanel>): Partial<FloorplanCardConfig> => {
+    const floor: Floor = {
+      ...makeFloor("Main Floor"),
+      panels: [{
+        id: "p",
+        x: 200,
+        y: 150,
+        title: "Kitchen",
+        metrics: [{ entity: "sensor.temp", label: "Temperature" }],
+        ...panel,
+      }],
+    };
+    return { floors: [floor] };
+  };
+  const states = { "sensor.temp": { state: "21.5", attributes: { unit_of_measurement: "°C" } } };
+
+  it("keeps the old pixel cap and text size when neither option is set", async () => {
+    const { root } = await mountCard(withPanel({}), states);
+    const el = root.querySelector<HTMLElement>(".fp-info-panel")!;
+    // No inline width and no scale: the stylesheet's own 280px cap and 11px
+    // readings are what every panel printed before these options existed.
+    expect(el.style.maxWidth).toBe("");
+    expect(el.style.getPropertyValue("--fp-panel-font-scale")).toBe("");
+    expect(el.querySelector(".fp-panel-metric-value")?.textContent).toContain("21.5");
+  });
+
+  it("caps the width as a share of the plan", async () => {
+    const { root } = await mountCard(withPanel({ maxWidth: 30 }), states);
+    expect(root.querySelector<HTMLElement>(".fp-info-panel")!.style.maxWidth).toBe("30%");
+  });
+
+  it("keeps a capped width inside 10–100% of the plan", async () => {
+    for (const [asked, shown] of [[2, "10%"], [400, "100%"], [45, "45%"]] as const) {
+      const { root } = await mountCard(withPanel({ maxWidth: asked }), states);
+      expect(root.querySelector<HTMLElement>(".fp-info-panel")!.style.maxWidth).toBe(shown);
+    }
+  });
+
+  it("scales every reading in the panel from the font size", async () => {
+    const { root } = await mountCard(withPanel({ fontSize: 16 }), states);
+    const el = root.querySelector<HTMLElement>(".fp-info-panel")!;
+    // 16 / 11 — the long-standing reading size — as the stylesheet's factor.
+    expect(Number(el.style.getPropertyValue("--fp-panel-font-scale"))).toBeCloseTo(16 / 11, 3);
+  });
+
+  it("treats 11px, the default size, as no choice at all", async () => {
+    const { root } = await mountCard(withPanel({ fontSize: 11 }), states);
+    const el = root.querySelector<HTMLElement>(".fp-info-panel")!;
+    expect(el.style.getPropertyValue("--fp-panel-font-scale")).toBe("");
+  });
+
+  it("clamps a hand-edited size to a readable range", async () => {
+    const tiny = await mountCard(withPanel({ fontSize: 2 }), states);
+    expect(Number(tiny.root.querySelector<HTMLElement>(".fp-info-panel")!.style.getPropertyValue("--fp-panel-font-scale")))
+      .toBeCloseTo(8 / 11, 3);
+    const huge = await mountCard(withPanel({ fontSize: 90 }), states);
+    expect(Number(huge.root.querySelector<HTMLElement>(".fp-info-panel")!.style.getPropertyValue("--fp-panel-font-scale")))
+      .toBeCloseTo(24 / 11, 3);
+  });
+});

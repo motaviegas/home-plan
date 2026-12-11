@@ -239,7 +239,7 @@ export function elevationShift(z: number, rot: number): Pt {
 
 // ---- standing geometry ------------------------------------------------------
 
-export type IsoSolidKind = "wall" | "railing" | "sill" | "glass" | "furniture" | "panel" | "opening-hit" | "roof";
+export type IsoSolidKind = "wall" | "railing" | "sill" | "glass" | "furniture" | "panel" | "leaf" | "opening-hit" | "roof";
 
 /** A box standing on the rotated floor — or, for glass, one pane of it. */
 export interface IsoSolid {
@@ -258,7 +258,11 @@ export interface IsoSolid {
   isSlab?: boolean;
   /** Drawn on the top face, already positioned in the layer's frame. */
   top?: SVGTemplateResult;
-  /** Explicit raised corners for a tilted opening panel or 3D roof face. */
+  /**
+   * Explicit raised corners for a tilted opening panel or 3D roof face — or,
+   * with exactly twice the footprint's corners, a sloped box: the footprint
+   * corners along the floor first, then the same corners along the head.
+   */
   vertices?: Array<Pt & { z: number }>;
   glazed?: boolean;
   framed?: boolean;
@@ -560,15 +564,34 @@ export function furnitureModelSolids(
   const { bottom, height } = furnitureModelBounds(f, model, placement?.elevation);
   if (height <= 0 || bottom >= sectionHeight) return [];
   const scaleZ = height / model.size.height;
-  return model.parts.filter(part => bottom + part.z0 * scaleZ < sectionHeight).map(part => ({
-    kind: "furniture", id: f.id, color, glass: part.glass,
-    base: part.base.map(([x, y]) => {
+  return model.parts.filter(part => bottom + part.z0 * scaleZ < sectionHeight).map((part): IsoSolid => {
+    const base = part.base.map(([x, y]) => {
       const dx = (x / model.size.width - 0.5) * f.w;
       const dy = (y / model.size.depth - 0.5) * f.h;
       return map(f.x + dx * c - dy * s, f.y + dx * s + dy * c);
-    }),
-    z0: bottom + part.z0 * scaleZ, z1: Math.min(bottom + part.z1 * scaleZ, sectionHeight),
-  }));
+    });
+    const z0 = bottom + part.z0 * scaleZ;
+    if (!part.rise) return {
+      kind: "furniture", id: f.id, color, glass: part.glass, base,
+      z0, z1: Math.min(bottom + part.z1 * scaleZ, sectionHeight),
+    };
+    // A sloped part (a stair stringer) climbs along its own depth: one height
+    // per corner, bottom ring then head ring, so the beam follows the flight.
+    const depthMin = Math.min(...part.base.map(([, y]) => y));
+    const depthMax = Math.max(...part.base.map(([, y]) => y));
+    const climb = (y: number) => (depthMax > depthMin ? (y - depthMin) / (depthMax - depthMin) : 0);
+    const vertices = [
+      ...part.base.map(([, y], i) => ({
+        ...base[i]!, z: Math.min(z0 + part.rise! * climb(y) * scaleZ, sectionHeight),
+      })),
+      ...part.base.map(([, y], i) => ({
+        ...base[i]!, z: Math.min(bottom + (part.z1 + part.rise! * climb(y)) * scaleZ, sectionHeight),
+      })),
+    ];
+    const zLo = Math.min(...vertices.map((v) => v.z));
+    const zHi = Math.max(...vertices.map((v) => v.z));
+    return { kind: "furniture", id: f.id, color, glass: part.glass, base, z0: zLo, z1: zHi, vertices };
+  }).filter((solid) => solid.z1 > solid.z0);
 }
 
 function offsetAreaPoints(pts: readonly AreaPoint[], overhang: number): Pt[] {
@@ -1195,6 +1218,11 @@ export function renderIsoSolid(s: IsoSolid): SVGTemplateResult {
     }
   }
   const n = s.base.length;
+  // A sloped box (a stair stringer) carries one height per corner; a plain
+  // box repeats z0 below and z1 above.
+  const sloped = s.vertices?.length === n * 2;
+  const baseZ = (i: number) => (sloped ? s.vertices![i]!.z : s.z0);
+  const headZ = (i: number) => (sloped ? s.vertices![n + i]!.z : s.z1);
   let cx = 0;
   let cy = 0;
   for (const p of s.base) {
@@ -1206,6 +1234,7 @@ export function renderIsoSolid(s: IsoSolid): SVGTemplateResult {
     if (s.hiddenEdges?.includes(i)) continue;
     const a = s.base[i];
     const b = s.base[(i + 1) % n];
+    const j = (i + 1) % n;
     // The edge's normal, turned to point away from the footprint.
     let mx = b.y - a.y;
     let my = -(b.x - a.x);
@@ -1216,7 +1245,7 @@ export function renderIsoSolid(s: IsoSolid): SVGTemplateResult {
     // Looking away from the viewer: hidden behind the box itself.
     if (mx + my <= 0) continue;
     faces.push({
-      pts: points([elevate(a, s.z0), elevate(b, s.z0), elevate(b, s.z1), elevate(a, s.z1)]),
+      pts: points([elevate(a, baseZ(i)), elevate(b, baseZ(j)), elevate(b, headZ(j)), elevate(a, headZ(i))]),
       shade: Math.abs(mx) >= Math.abs(my) ? SHADE_RIGHT : SHADE_FRONT,
     });
   }
@@ -1225,8 +1254,8 @@ export function renderIsoSolid(s: IsoSolid): SVGTemplateResult {
   if (s.opacity !== undefined || s.glass) styleParts.push(`opacity:${(s.opacity ?? 1) * (s.glass ? GLASS_OPACITY : 1)}`);
   const style = styleParts.length > 0 ? styleParts.join(";") : nothing;
 
-  const top = points(s.base.map((p) => elevate(p, s.z1)));
-  return svg`<g class=${`fp-iso-solid fp-iso-${s.kind}${s.isSlab ? " fp-iso-slab" : ""}`} data-id=${id}
+  const top = points(s.base.map((p, i) => elevate(p, headZ(i))));
+  return svg`<g class=${`fp-iso-solid fp-iso-${s.kind}${s.isSlab ? " fp-iso-slab" : ""}${s.glazed ? " fp-iso-glazed" : ""}`} data-id=${id}
                 style=${style}>
     ${faces.map(
     (f) => svg`<polygon class="fp-iso-face" points=${f.pts} /><polygon class="fp-iso-shade" points=${f.pts} opacity=${f.shade} />`

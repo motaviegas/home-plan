@@ -1,5 +1,10 @@
 /** Declarative, bounded 3D geometry. No markup, URLs or executable expressions. */
-export interface ModelPart { base: [number, number][]; z0: number; z1: number; glass?: boolean }
+/**
+ * `rise` lifts a part's head (and its floor) along its own depth, from
+ * `z0`/`z1` at the smallest y to `z0 + rise`/`z1 + rise` at the largest.
+ * It is what lets a box follow a slope — a stair stringer.
+ */
+export interface ModelPart { base: [number, number][]; z0: number; z1: number; glass?: boolean; rise?: number }
 export interface SymbolModel {
   size: { width: number; depth: number; height: number };
   parts: ModelPart[];
@@ -32,6 +37,10 @@ export function normalizeModel(raw: unknown): SymbolModel | undefined {
     if (parts.length >= LIMIT) return false;
     const pos = p.position === undefined ? [0, 0, 0] : vector(p.position, 3);
     if (!pos || [p.box, p.cylinder, p.extrude].filter(v => v !== undefined).length !== 1) return false;
+    // A slope needs a box to lean: a cylinder or an extrusion has no far side
+    // to raise, so it is refused rather than silently drawn flat.
+    if (p.rise !== undefined && (p.box === undefined || !finite(p.rise))) return false;
+    const rise = p.rise === undefined ? 0 : p.rise;
     let base: [number, number][] = [], tall: number;
     if (p.box !== undefined) {
       const box = vector(p.box, 3);
@@ -68,8 +77,9 @@ export function normalizeModel(raw: unknown): SymbolModel | undefined {
     }
     base = base.map(([x, y]) => [x + pos[0]! + offset[0]!, y + pos[1]! + offset[1]!]);
     const z0 = pos[2]! + offset[2]!, z1 = z0 + tall;
-    if (base.some(([x, y]) => x < -1e-7 || y < -1e-7 || x > width! + 1e-7 || y > depth! + 1e-7) || z0 < 0 || z1 > height! + 1e-7) return false;
-    parts.push({ base, z0, z1, ...(p.material === "glass" ? { glass: true } : {}) });
+    if (base.some(([x, y]) => x < -1e-7 || y < -1e-7 || x > width! + 1e-7 || y > depth! + 1e-7) ||
+        z0 + Math.min(0, rise) < 0 || z1 + Math.max(0, rise) > height! + 1e-7) return false;
+    parts.push({ base, z0, z1, ...(rise ? { rise } : {}), ...(p.material === "glass" ? { glass: true } : {}) });
     return true;
   }
   for (const p of r.parts) if (!add(p, [0, 0, 0])) return;

@@ -160,6 +160,8 @@ openings:
 skylightDrop: 0.55   # how far the patch slides before it lands (default)
 ```
 
+In the editor, **Skylight drop** sits under Project → Lighting → Sunlight, beside **Sun color** and **Shade color**. It appears with the other sunlight controls.
+
 Keep `skylightDrop` at card level, alongside `openings`. To adjust an individual
 skylight, set its `ceilingHeight`. Quote the lowercase `'y'` key when hand-editing
 coordinates; see [Writing coordinates in YAML](configuration.md#writing-coordinates-in-yaml).

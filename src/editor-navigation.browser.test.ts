@@ -8,7 +8,7 @@ import {
   itemEntityForm, itemIdentityForm, itemShowStateForm, itemLabelForm, itemBadgeForm,
   itemEffectsForm, itemBehaviourForm, itemGroup7aForm, projectForm, projectDisplayForm,
   projectSkinForm, projectRoomTintsForm, projectDeadSpaceForm, projectSunForm, projectReliefForm,
-  projectReplayForm, projectPressForm, floorImageForm,
+  projectReplayForm, projectPressForm, projectFloorSummaryForm, floorImageForm,
   wallForm, textForm,
 } from "./editor-forms";
 
@@ -135,13 +135,15 @@ describe("direct inspector categories", () => {
     c.sunlight = enabled;
     c.sunDimming = enabled;
     c.view = enabled ? "3d" : "2d";
+    // The room order only exists while room focus does.
+    if (enabled) c.roomFocus = { controls: true, rooms: ["ground"] };
     if (enabled) c.floors![0].image = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>";
     const editor = await mount(c);
     editor.shadowRoot!.querySelector<HTMLButtonElement>("#project-tab")!.click();
     await editor.updateComplete;
     await expectEveryFieldOnce(editor, [projectForm(c), projectDisplayForm(c), projectSkinForm(c),
       projectRoomTintsForm(c), projectDeadSpaceForm(c), projectSunForm(c), projectReliefForm(c), projectReplayForm(c),
-      projectPressForm(c), floorImageForm(c.floors![0] as Floor)], true);
+      projectFloorSummaryForm(c), projectPressForm(c), floorImageForm(c.floors![0] as Floor)], true);
   });
 });
 
@@ -222,6 +224,72 @@ describe("project headings (issue #433)", () => {
     expect(groups.find(([title]) => title === "Storey · Ground")).toEqual([
       "Storey · Ground",
       ["isOutdoor", "isSection", "sectionFacing", "level"],
+    ]);
+  });
+});
+
+describe("sunlight controls", () => {
+  it("writes skylightDrop beside the two colours", async () => {
+    const c = config();
+    c.sunlight = true;
+    const editor = await mount(c);
+    editor.shadowRoot!.querySelector<HTMLButtonElement>("#project-tab")!.click();
+    await editor.updateComplete;
+    editor.shadowRoot!.querySelector<HTMLButtonElement>("#project-category-lighting")!.click();
+    await editor.updateComplete;
+
+    let saved: FloorplanCardConfig | undefined;
+    editor.addEventListener("config-changed", (ev) => {
+      saved = (ev as CustomEvent<{ config: FloorplanCardConfig }>).detail.config;
+    });
+    const drop = editor.shadowRoot!.querySelector<HTMLInputElement>('input[aria-label="Skylight drop"]')!;
+    expect(drop).not.toBeNull();
+    // The default is shown, not stored.
+    expect(drop.value).toBe("0.55");
+    drop.value = "1.2";
+    drop.dispatchEvent(new Event("change", { bubbles: true }));
+    await editor.updateComplete;
+    expect(saved?.skylightDrop).toBe(1.2);
+
+    const again = editor.shadowRoot!.querySelector<HTMLInputElement>('input[aria-label="Skylight drop"]')!;
+    again.value = "0.55";
+    again.dispatchEvent(new Event("change", { bubbles: true }));
+    await editor.updateComplete;
+    expect(saved?.skylightDrop).toBeUndefined();
+  });
+});
+
+describe("floor summary controls", () => {
+  it("writes customText and excludeEntities from the floor menu", async () => {
+    const c = config();
+    c.floors![0].summary = { enabled: true };
+    const editor = await mount(c);
+    editor.shadowRoot!.querySelector<HTMLButtonElement>('[aria-label="Floor settings"]')!.click();
+    await editor.updateComplete;
+
+    let saved: FloorplanCardConfig | undefined;
+    editor.addEventListener("config-changed", (ev) => {
+      saved = (ev as CustomEvent<{ config: FloorplanCardConfig }>).detail.config;
+    });
+    const custom = editor.shadowRoot!.querySelector<HTMLInputElement>(
+      'input[aria-label="Summary custom text"]'
+    )!;
+    expect(custom).not.toBeNull();
+    custom.value = "{temp} · Eco";
+    custom.dispatchEvent(new Event("change", { bubbles: true }));
+    await editor.updateComplete;
+    expect(saved?.floors?.[0].summary?.customText).toBe("{temp} · Eco");
+
+    const exclude = editor.shadowRoot!.querySelector<HTMLInputElement>(
+      'input[aria-label="Summary exclude entities"]'
+    )!;
+    expect(exclude).not.toBeNull();
+    exclude.value = "sensor.garage_temperature, sensor.patio_temperature";
+    exclude.dispatchEvent(new Event("change", { bubbles: true }));
+    await editor.updateComplete;
+    expect(saved?.floors?.[0].summary?.excludeEntities).toEqual([
+      "sensor.garage_temperature",
+      "sensor.patio_temperature",
     ]);
   });
 });

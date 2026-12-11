@@ -78,10 +78,29 @@ interface Face { polygon: Pt[]; normal: Vertex; distance: number; toward: number
 function faces(s: IsoSolid): Face[] {
   const lifted = (ps: Pt[], z: number) => ps.map(p => ({ ...p, z }));
   const polygons: Vertex[][] = [];
+  const n = s.base.length;
+  // A sloped box (a stair stringer) has one height per corner: a bottom ring
+  // then a head ring, in the footprint's own corner order.
+  const sloped = s.vertices?.length === n * 2;
+  const baseZ = (i: number) => (sloped ? s.vertices![i]!.z : s.z0);
+  const headZ = (i: number) => (sloped ? s.vertices![n + i]!.z : s.z1);
   if (s.kind === "glass" || s.kind === "panel" || s.kind === "opening-hit" || s.vertices) {
     const [a, b] = s.base;
-    polygons.push(s.vertices ?? [{ ...a!, z: s.z0 }, { ...b!, z: s.z0 },
-      { ...b!, z: s.z1 }, { ...a!, z: s.z1 }]);
+    if (sloped) {
+      polygons.push(s.base.map((p, i) => ({ ...p, z: headZ(i) })));
+      const centre = s.base.reduce((p, q) => ({ x: p.x + q.x / n, y: p.y + q.y / n }), { x: 0, y: 0 });
+      for (let i = 0; i < n; i++) {
+        if (s.hiddenEdges?.includes(i)) continue;
+        const p = s.base[i]!, q = s.base[(i + 1) % n]!;
+        let nx = q.y - p.y, ny = p.x - q.x;
+        if (nx * (centre.x - p.x) + ny * (centre.y - p.y) > 0) { nx = -nx; ny = -ny; }
+        if (nx + ny > 0) polygons.push([{ ...p, z: baseZ(i) }, { ...q, z: baseZ((i + 1) % n) },
+          { ...q, z: headZ((i + 1) % n) }, { ...p, z: headZ(i) }]);
+      }
+    } else {
+      polygons.push(s.vertices ?? [{ ...a!, z: s.z0 }, { ...b!, z: s.z0 },
+        { ...b!, z: s.z1 }, { ...a!, z: s.z1 }]);
+    }
   } else {
     polygons.push(lifted(s.base, s.z1));
     const centre = s.base.reduce((p, q) => ({ x: p.x + q.x / s.base.length, y: p.y + q.y / s.base.length }), { x: 0, y: 0 });

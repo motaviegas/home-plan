@@ -74,6 +74,31 @@ Use the **Roof** drawing tool from the editor toolbar or drawing tool picker.
 
 ---
 
+## Rooftop equipment and its readings
+
+A roof is an element, so a solar array or a water tank is drawn over its footprint
+as furniture (in the flat plan) and the sensors that belong to it are shown by a
+panel anchored to the roof:
+
+```yaml
+panels:
+  - id: solar
+    targetType: roof
+    targetId: house_roof
+    x: 260
+    'y': 140
+    title: Solar
+    metrics:
+      - entity: sensor.solar_power
+        label: Power
+      - entity: sensor.tank_level
+        label: Tank
+```
+
+Such a panel is drawn on the roof surface in 3D. To see it in the whole-house
+picture — every floor standing, roof included — turn on
+[**Floors overview**](appearance.md#floors-overview) (`overview: true`).
+
 ## 3D Isometric Rendering
 
 Roof geometries support complete 3D solid calculation (including gable, hip, shed, and flat roof profiles, ridge calculations, eaves overhang, directional shading, and cross-gable valley intersections). In 3D isometric view (`view: 3d` / `projection: iso`), roofs are rendered above their floors when viewing an outdoor floor (`isOutdoor: true`) or dedicated 3D building stack:

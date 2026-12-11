@@ -179,6 +179,11 @@ An optional `axes: {"up":"z"}` can make the convention explicit.
 Supported primitives:
 
 - `box: [width, depth, height]`.
+- `box` with `rise: 190`: the same box, but its head and floor climb along its
+  own depth, from `z0`/`z1` at the smallest y to `z0 + rise`/`z1 + rise` at the
+  largest. This is how the stairs model draws its two side stringers under the
+  treads. `rise` is refused on a cylinder or an extrusion, and the raised head
+  must still fit inside the model height.
 - `cylinder: {"radius": 10, "height": 30}`; twelve flat segments, centred at
   `[radius, radius]` relative to its position.
 - `extrude: {"polygon": [[x,y], ...], "height": 2}`; a strictly convex footprint
@@ -215,7 +220,8 @@ space for visible models above low walls. Switching these options off preserves
 the saved cut height, and 2D rendering is unchanged.
 
 35 built-in symbols have detailed 3D models. `awning` and `curtain` keep the
-block fallback. Tables are 80 cm; the stairs model is 220 cm tall.
+block fallback. Tables are 80 cm; the stairs model is 220 cm tall, with treads,
+risers and two sloping side stringers built from `box` parts with `rise`.
 Heights still use the plan coordinate scale directly; automatic vertical scaling
 when resizing a furniture footprint is not part of these controls.
 

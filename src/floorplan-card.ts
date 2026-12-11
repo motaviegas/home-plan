@@ -55,6 +55,9 @@ import {
   FURNITURE_ICON_GLYPH,
   DEFAULT_SUN_MIN,
   DEFAULT_SUN_MAX,
+  DEFAULT_PANEL_FONT_SIZE,
+  panelFontSize,
+  panelMaxWidth,
   PRESS_SCALE,
   PRESS_IN_MS,
   PRESS_OUT_MS,
@@ -234,6 +237,7 @@ import { isWholePlan, MAX_PLAN_ZOOM, panBy, pastPanThreshold, stepZoom, wheelZoo
 import type { SVGTemplateResult } from "lit";
 import { findSymbol, symbolCatalog } from "./symbols";
 import { deadSpacesCached } from "./dead-space";
+import { overviewLevelOffset, overviewStack } from "./overview";
 import type { Opening } from "./types";
 import {
   skinAttribute,
@@ -294,6 +298,41 @@ const FURNITURE_FOCUS_PAD = 3;
 /** Content key for {@link lastViewedFloor} — the plan's floor ids, in order. */
 function floorMemoryKey(floors: readonly Floor[]): string {
   return floors.map((f) => f.id).join("|");
+}
+
+/** Masonry size units and Sections grid rows the default 5:3 canvas fills. */
+const DEFAULT_CARD_SIZE = 6;
+const DEFAULT_GRID_ROWS = 8;
+/** A plan can reserve a lot of rows, but not an unbounded amount of them. */
+const MAX_GRID_ROWS = 24;
+
+/**
+ * The space a dashboard must reserve for the plan, from the canvas it draws.
+ *
+ * The plan keeps its own aspect ratio (`width` × `height`), so a portrait plan
+ * is taller than the default 5:3 one and needs more room: the same drawing at
+ * the same width. Reporting a constant instead — which this card used to do —
+ * leaves the card taller than the slot the dashboard reserved for it, and the
+ * drawing then paints over whatever sits below it. In edit mode that is the
+ * next card's edit button, which is why the button looked hidden under other
+ * elements and why resizing the card or viewing it on a phone changed it.
+ */
+function reservedFor(width: unknown, height: unknown, base: number, min: number): number {
+  const w = cssNumber(width, DEFAULT_WIDTH);
+  const h = cssNumber(height, DEFAULT_HEIGHT);
+  if (!(w > 0) || !(h > 0)) return base;
+  const rows = Math.round((base * h * DEFAULT_WIDTH) / (w * DEFAULT_HEIGHT));
+  return Math.max(min, Math.min(MAX_GRID_ROWS, rows));
+}
+
+/** Masonry size (~50px) for a canvas of these dimensions. */
+export function cardSizeFor(width: unknown, height: unknown): number {
+  return reservedFor(width, height, DEFAULT_CARD_SIZE, 2);
+}
+
+/** Sections grid rows (~56px) for a canvas of these dimensions. */
+export function gridRowsFor(width: unknown, height: unknown): number {
+  return reservedFor(width, height, DEFAULT_GRID_ROWS, 4);
 }
 
 @customElement("home-plan-card")
@@ -701,7 +740,7 @@ export class FloorplanCard extends LitElement {
   }
 
   public getCardSize(): number {
-    return 6;
+    return cardSizeFor(this._config?.width, this._config?.height);
   }
 
   public static async getConfigElement() {
@@ -726,7 +765,8 @@ export class FloorplanCard extends LitElement {
    * getStubConfig are the static ones, called before any instance exists).
    */
   public getGridOptions() {
-    return { columns: 12, rows: 8, min_columns: 6, min_rows: 4 };
+    const rows = gridRowsFor(this._config?.width, this._config?.height);
+    return { columns: 12, rows, min_columns: 6, min_rows: Math.min(rows, 4) };
   }
 
   /**
@@ -1356,6 +1396,12 @@ export class FloorplanCard extends LitElement {
       const outdoorBaseHeight = baseWallHeight * OUTDOOR_WALL_HEIGHT_MULTIPLIER * (upperLevels + 1);
       wallHeight = wallHeadroom(outdoorBaseHeight, allWalls);
       lowerDepth = baseWallHeight * OUTDOOR_WALL_HEIGHT_MULTIPLIER * lowerLevels;
+    } else if (active && c.overview === true) {
+      // Floors overview: the headroom is the whole stack, roof tops included.
+      // Without it the upper storeys and the roof would be cut off by the top
+      // of the canvas. Harmless in 2D, where the frame is the plan's own size.
+      const stack = overviewStack(getFloors(c), renderHass ?? this.hass, baseWallHeight);
+      wallHeight = wallHeadroom(stack.height, allWalls);
     }
     if (c.furniture3d === true && c.furnitureSeparateSection === true) {
       const catalog = symbolCatalog(c.symbols);
@@ -1390,7 +1436,30 @@ export class FloorplanCard extends LitElement {
   ): { p: { x: number; y: number }; d: { w: number; h: number } } {
     const f = this._frame(c, rot);
     const r = rotatePlanPoint(x, y, c.width, c.height, rot);
-    return { p: projectPlanPoint(r.x, r.y, f, z), d: projectedCanvasSize(f) };
+    // In the floors overview every overlay mark belongs to the active floor,
+    // which stands at its own height in the stack. Adding the lift here, once,
+    // is what keeps badges, room names, text, panels, opening marks and their
+    // leader lines on the same storey instead of at the bottom of the stack.
+    return { p: projectPlanPoint(r.x, r.y, f, z + this._overviewLift(c)), d: projectedCanvasSize(f) };
+  }
+
+  /**
+   * How high the active floor's own floor plane stands in the floors overview
+   * (`overview`), in canvas units — 0 whenever the overview is off, the view
+   * is flat, or the active floor is a courtyard (which already stacks the
+   * building by itself).
+   */
+  private _overviewLift(c: FloorplanCardConfig): number {
+    if (c.overview !== true) return 0;
+    if (normalizeProjection(c.view ?? c.projection) !== "iso") return 0;
+    const active = this._activeFloor(c);
+    if (!active || active.isOutdoor) return 0;
+    return overviewLevelOffset(
+      getFloors(c),
+      active,
+      this.hass,
+      normalizeWallHeight(c.wallHeight)
+    );
   }
 
   /** A screen-space direction out of the rotated frame, turned by the projection as well. */
@@ -1516,8 +1585,19 @@ export class FloorplanCard extends LitElement {
     const baseWallHeight = normalizeWallHeight(c.wallHeight);
     const outdoorWallHeight = baseWallHeight * OUTDOOR_WALL_HEIGHT_MULTIPLIER;
     const solids: IsoSolid[] = [];
+    // The floors overview (`overview`): every indoor floor stands at its own
+    // level with its own roof on top, so the whole house — roof and the
+    // rooftop equipment's readings — is one picture. Only for an indoor active
+    // floor: a courtyard already stacks the building and must keep doing it
+    // exactly as before.
+    const overview = c.overview === true && !active.isOutdoor;
 
-    if (active.isOutdoor) {
+    if (overview) {
+      const stack = overviewStack(getFloors(c), renderHass ?? this.hass, baseWallHeight);
+      for (const entry of stack.levels) {
+        this._pushOverviewLevel(solids, entry.floor, entry.z, map, baseWallHeight, rot, renderHass);
+      }
+    } else if (active.isOutdoor) {
       const unzoomedAreas = (areas: readonly Area[]) =>
         this._zoomedAreaId ? areas.filter((a) => a.id !== this._zoomedAreaId) : areas;
       const unzoomedRoofs = (roofs: readonly Roof[], allAreas: readonly Area[]) => {
@@ -1704,7 +1784,10 @@ export class FloorplanCard extends LitElement {
     const lift = elevationShift(furnitureHeight, rot);
     const catalog = symbolCatalog(c.symbols);
     const effHass = this.hass && renderHass ? { ...this.hass, states: { ...this.hass.states, ...renderHass.states } } : (this.hass ?? (renderHass as unknown as HomeAssistant));
-    const visibleFurniture = active.furniture.filter(f => isFurnitureVisible(f, effHass));
+    // Under the overview the roofs cover every storey, so furniture would only
+    // be drawn to be hidden; skipping it also keeps a piece from standing at
+    // the bottom of the stack while its floor is two storeys up.
+    const visibleFurniture = overview ? [] : active.furniture.filter(f => isFurnitureVisible(f, effHass));
     const modelEntries = visibleFurniture.flatMap(furniture => {
       const model = c.furniture3d === true ? catalog[furniture.type]?.model3d : undefined;
       return model ? [{ furniture, model, color: furnitureTone(furniture), elevation: catalog[furniture.type]?.elevation }] : [];
@@ -1815,6 +1898,88 @@ export class FloorplanCard extends LitElement {
         hasDoubleClick: hasAction(this._openingPress(o, "double_tap")?.config),
       })}>${drawing}</g>`;
     });
+  }
+
+  /**
+   * One storey of the floors overview: its floor slab, its walls with their
+   * doors and windows cut in, and its roof — all lifted to that floor's own
+   * level (`z`).
+   *
+   * Deliberately the same pieces the indoor 3D view draws for one floor, so a
+   * stacked plan reads as the floors the owner already knows. What is left out
+   * is what only makes sense on the active floor: furniture (hidden under the
+   * roofs), device badges and the sun's light.
+   */
+  private _pushOverviewLevel(
+    solids: IsoSolid[],
+    floor: Floor,
+    z: number,
+    map: (x: number, y: number) => { x: number; y: number },
+    wallHeight: number,
+    rot: number,
+    renderHass: RenderHass | undefined
+  ): void {
+    // The floor plate: the room polygons when the floor has them, else the
+    // spaces its walls enclose — the same fallback the courtyard stack uses.
+    const areas = floor.areas.filter((a) => a.points && a.points.length >= 3);
+    if (areas.length) {
+      for (const a of areas) {
+        const tone =
+          areaColor(a, a.entity ? renderHass?.states[a.entity]?.state : undefined) ||
+          cssColorOr(a.color, "#d6d6d6");
+        solids.push(shiftIsoSolidZ({
+          kind: "roof",
+          id: `slab_${a.id}`,
+          isSlab: true,
+          base: a.points.map((p) => map(p.x, p.y)),
+          z0: -6,
+          z1: 0,
+          color: tone,
+          opacity: a.opacity !== undefined ? cssNumber(a.opacity, 1) : 1,
+        }, z));
+      }
+    } else if (floor.walls.length >= 3) {
+      const rings = deadSpacesCached(floor.walls, []).filter((ring) => ring.length >= 3);
+      for (let i = 0; i < rings.length; i++) {
+        solids.push(shiftIsoSolidZ({
+          kind: "roof",
+          id: `slab_ring_${floor.id}_${i}`,
+          isSlab: true,
+          base: rings[i]!.map((p) => map(p.x, p.y)),
+          z0: -6,
+          z1: 0,
+          color: "#d6d6d6",
+        }, z));
+      }
+    }
+
+    const mappedWalls = floor.walls.map((w) => {
+      const a = map(w.x1, w.y1);
+      const b = map(w.x2, w.y2);
+      return {
+        id: w.id, kind: w.kind, height: w.height, x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+        thickness: wallThickness(w.thickness) * (isRailing(w) ? RAILING_WEIGHT : 1),
+      };
+    });
+    const mappedOpenings = floor.openings.map((o) => {
+      const p = map(o.x, o.y);
+      return { x: p.x, y: p.y, length: o.length, angle: o.angle + rot, type: o.type, sill: o.sill };
+    });
+    solids.push(
+      ...wallSolids(mappedWalls, mappedOpenings, wallHeight, false).map((s) => shiftIsoSolidZ(s, z))
+    );
+    for (const o of floor.openings) {
+      const h = openingWallHeight(o, floor.walls, wallHeight);
+      const oSolids = openingSolids(o, this._travelling(o, this._openingStyle(o, renderHass)), map, h);
+      solids.push(...oSolids.map((s) => shiftIsoSolidZ(s, z)));
+    }
+
+    // The roof belongs to the storey it covers, so it rises from that floor's
+    // wall tops and not from the ground.
+    const roofs = getFloorRoofs(floor);
+    if (roofs.length) {
+      solids.push(...roofSolids(roofs, map, wallHeight).map((s) => shiftIsoSolidZ(s, z)));
+    }
   }
 
   private _renderShutterMark(
@@ -2543,6 +2708,10 @@ export class FloorplanCard extends LitElement {
     if (!anyPanels) return result;
 
     const isOutside3D = !!(active.isOutdoor && iso);
+    // Floors overview (see FloorplanCardConfig.overview): the same 3D stack
+    // figures, but for an ordinary indoor plan. Roof panels from every storey
+    // show on their own roof, so rooftop equipment keeps its readings.
+    const isOverview3D = !!(c.overview === true && iso && !active.isOutdoor);
 
     // 1. Panels on the active floor
     for (const p of floorPanels(active)) {
@@ -2596,6 +2765,32 @@ export class FloorplanCard extends LitElement {
       }
     }
 
+    // 3. Floors overview: roof panels from every storey, on their own roof.
+    // Heights are relative to the active floor, because the overlay's shared
+    // lift (`_overviewLift`) already raises everything to that storey.
+    if (isOverview3D) {
+      const baseWallHeight = normalizeWallHeight(c.wallHeight);
+      const stack = overviewStack(getFloors(c), renderHass ?? this.hass, baseWallHeight);
+      const activeLevel = stack.levels.find((l) => l.floor.id === active.id)?.level ?? 0;
+      for (const entry of stack.levels) {
+        for (const p of floorPanels(entry.floor)) {
+          if (!this._isRoofPanel(p, entry.floor)) continue;
+          const targetRoof =
+            (entry.floor.roofs ?? []).find((rf) => rf.id === p.targetId) ??
+            (entry.floor.roofs ?? []).find((rf) => pointInPolygon(rf.points, p.x, p.y));
+          if (!targetRoof || !this._isRoofVisible(targetRoof, zoomedArea)) continue;
+          if (!this._isPanelVisible(p, iso, zoomedArea)) continue;
+          const roofHeight =
+            targetRoof.height ?? defaultRoofHeight(targetRoof.type ?? "gable", baseWallHeight);
+          result.push({
+            panel: p,
+            floor: entry.floor,
+            z: (entry.level - activeLevel) * baseWallHeight + baseWallHeight + roofHeight * 0.5,
+          });
+        }
+      }
+    }
+
     return result;
   }
 
@@ -2634,6 +2829,9 @@ export class FloorplanCard extends LitElement {
     if (!withLines.length) return svg`${nothing}`;
 
     const frame = this._frame(c, rot);
+    // The same storey lift the panel itself gets in `_display`, or the leader
+    // line would connect a panel on its floor to an anchor at ground level.
+    const lift = this._overviewLift(c);
     const map = (x: number, y: number) => rotatePlanPoint(x, y, c.width, c.height, rot);
 
     return svg`
@@ -2643,8 +2841,8 @@ export class FloorplanCard extends LitElement {
       if (!anchor) return nothing;
       const rAnchor = map(anchor.x, anchor.y);
       const rPanel = map(p.x, p.y);
-      const pAnchor = projectPlanPoint(rAnchor.x, rAnchor.y, frame, z);
-      const pPanel = projectPlanPoint(rPanel.x, rPanel.y, frame, z);
+      const pAnchor = projectPlanPoint(rAnchor.x, rAnchor.y, frame, z + lift);
+      const pPanel = projectPlanPoint(rPanel.x, rPanel.y, frame, z + lift);
       const color = cssColor(p.color) ?? "var(--fp-panel-accent, var(--fp-skin-accent, var(--primary-color, #03a9f4)))";
       const d = computeLeaderLinePath(pAnchor, pPanel);
       return svg`
@@ -2673,6 +2871,11 @@ export class FloorplanCard extends LitElement {
     const accent = cssColor(panel.color);
     const style = panel.style ?? "card";
     const metrics = resolvePanelMetrics(panel, renderHass);
+    // Both new presentation options keep their own limits: a share of the
+    // plan rather than a pixel cap, and a reading size the owner can read.
+    // Unset — the default — prints exactly as every panel always has.
+    const maxWidth = panelMaxWidth(panel.maxWidth);
+    const fontScale = panelFontSize(panel.fontSize) / DEFAULT_PANEL_FONT_SIZE;
 
     let targetArea: Area | undefined;
     if (panel.targetId) {
@@ -2731,7 +2934,8 @@ export class FloorplanCard extends LitElement {
         data-panel-id=${panel.id}
         role=${tappable ? "button" : nothing}
         tabindex=${tappable ? "0" : nothing}
-        style="left:${(p.x / d.w) * 100}%; top:${(p.y / d.h) * 100}%;${accent ? `--fp-panel-accent:${accent};` : ""
+        style="left:${(p.x / d.w) * 100}%; top:${(p.y / d.h) * 100}%;${maxWidth ? `max-width:${maxWidth}%;` : ""
+      }${fontScale !== 1 ? `--fp-panel-font-scale:${fontScale};` : ""}${accent ? `--fp-panel-accent:${accent};` : ""
       }"
         @click=${onAction ?? nothing}
         @keydown=${onKeyDown ?? nothing}
@@ -4093,7 +4297,8 @@ export class FloorplanCard extends LitElement {
        left at full opacity read as a patch of wall that had refused to turn
        transparent, which is what it looks like from the front (issue #261
        review). Glazed panels keep their own glass alpha instead. */
-    .fp-iso-wall, .fp-iso-railing, .fp-iso-sill, .fp-iso-panel:not(.fp-iso-glazed) {
+    .fp-iso-wall, .fp-iso-railing, .fp-iso-sill, .fp-iso-panel:not(.fp-iso-glazed),
+    .fp-iso-leaf:not(.fp-iso-glazed) {
       opacity: var(--fp-wall-opacity, 1);
     }
     .fp-iso-panel {
@@ -4104,6 +4309,19 @@ export class FloorplanCard extends LitElement {
       stroke-linejoin: round;
     }
     .fp-iso-glazed {
+      fill: #8ec5ff;
+      fill-opacity: 0.35;
+    }
+    /* A door's own leaf is a slab, not a pane: its faces take the leaf's
+       colour, so a shut door reads as a door in its frame rather than as a
+       patch of wall, and an open one stands in the room in the accent. */
+    .fp-iso-leaf .fp-iso-face {
+      fill: var(--fp-iso-color, var(--fp-skin-wall, var(--primary-text-color, #212121)));
+      stroke: var(--fp-iso-color, var(--fp-skin-wall, var(--primary-text-color, #212121)));
+      stroke-width: 1;
+      stroke-linejoin: round;
+    }
+    .fp-iso-leaf.fp-iso-glazed .fp-iso-face {
       fill: #8ec5ff;
       fill-opacity: 0.35;
     }
@@ -4965,8 +5183,12 @@ export class FloorplanCard extends LitElement {
     .fp-info-panel.hud .fp-panel-header {
       border-bottom: 1px solid var(--fp-panel-accent, rgba(0, 229, 255, 0.3));
     }
+    /* One reading size for the whole panel (FloorInfoPanel.fontSize): every
+       text in it is written as a multiple of its long-standing size, and with
+       no --fp-panel-font-scale set — the default — that multiple is 1, so a
+       panel without the option prints exactly as it always did. */
     .fp-panel-title {
-      font-size: 11px;
+      font-size: calc(11px * var(--fp-panel-font-scale, 1));
       font-weight: 600;
       letter-spacing: 0.5px;
       text-transform: uppercase;
@@ -5021,7 +5243,7 @@ export class FloorplanCard extends LitElement {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      font-size: 11px;
+      font-size: calc(11px * var(--fp-panel-font-scale, 1));
       min-width: 0;
       max-width: 100%;
     }
@@ -5061,12 +5283,12 @@ export class FloorplanCard extends LitElement {
       flex-shrink: 1;
     }
     .fp-panel-metric-left ha-icon {
-      --mdc-icon-size: 13px;
+      --mdc-icon-size: calc(13px * var(--fp-panel-font-scale, 1));
       color: var(--fp-panel-accent, currentColor);
       flex-shrink: 0;
     }
     .fp-panel-metric-label {
-      font-size: 10px;
+      font-size: calc(10px * var(--fp-panel-font-scale, 1));
       opacity: 0.8;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -5075,7 +5297,7 @@ export class FloorplanCard extends LitElement {
     }
     .fp-panel-metric-value {
       font-weight: 600;
-      font-size: 12px;
+      font-size: calc(12px * var(--fp-panel-font-scale, 1));
       font-feature-settings: "tnum";
       white-space: nowrap;
       margin-left: auto;
@@ -5087,11 +5309,11 @@ export class FloorplanCard extends LitElement {
     .fp-panel-metric-value.unavailable {
       font-weight: 500;
       opacity: 0.65;
-      font-size: 11px;
+      font-size: calc(11px * var(--fp-panel-font-scale, 1));
       text-transform: capitalize;
     }
     .fp-panel-metric-unit {
-      font-size: 9px;
+      font-size: calc(9px * var(--fp-panel-font-scale, 1));
       font-weight: 500;
       opacity: 0.85;
       margin-left: 2px;

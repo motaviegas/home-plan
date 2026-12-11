@@ -44,17 +44,23 @@ export function solidEdgeRenderer(solids: readonly IsoSolid[], ink = "#222222") 
 function solidEdges(s: IsoSolid, ink: string, isCorner: (p: Pt) => boolean): SVGTemplateResult | typeof nothing {
   if (s.kind === "panel" || s.kind === "glass" || s.kind === "opening-hit" || s.base.length < 3) return nothing;
   const n = s.base.length;
+  // A sloped box (a stair stringer) carries one height per corner; a plain
+  // one repeats z0 below and z1 above.
+  const sloped = s.vertices?.length === n * 2;
+  const baseZ = (i: number) => (sloped ? s.vertices![i]!.z : s.z0);
+  const headZ = (i: number) => (sloped ? s.vertices![n + i]!.z : s.z1);
   const center = s.base.reduce((p, q) => ({ x: p.x + q.x / n, y: p.y + q.y / n }), { x: 0, y: 0 });
   const lines: string[] = [];
   for (let i = 0; i < n; i++) {
     if (s.hiddenEdges?.includes(i)) continue;
     const a = s.base[i], b = s.base[(i + 1) % n];
-    const topA = elevate(a, s.z1), topB = elevate(b, s.z1);
+    const j = (i + 1) % n;
+    const topA = elevate(a, headZ(i)), topB = elevate(b, headZ(j));
     lines.push(path(topA, topB));
     let nx = b.y - a.y, ny = a.x - b.x;
     if (nx * (center.x - a.x) + ny * (center.y - a.y) > 0) { nx = -nx; ny = -ny; }
     if (nx + ny <= 0) continue;
-    const bottomA = elevate(a, s.z0), bottomB = elevate(b, s.z0);
+    const bottomA = elevate(a, baseZ(i)), bottomB = elevate(b, baseZ(j));
     lines.push(path(bottomA, bottomB));
     if (!s.hiddenEdges?.includes((i + n - 1) % n) || isCorner(a)) lines.push(path(bottomA, topA));
     if (!s.hiddenEdges?.includes((i + 1) % n) || isCorner(b)) lines.push(path(bottomB, topB));

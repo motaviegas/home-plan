@@ -775,6 +775,34 @@ wallOpacity: 0.65 # 0 = invisible, 1 = solid (default)
 rotation: 90     # optional: choose the viewing corner
 ```
 
+### Floors overview
+
+An owner with several storeys wants the whole house at once: every floor standing
+at its own level, roof included, so rooftop equipment has somewhere to sit. In
+**Project → View → View**, choosing **3D isometric** reveals **Floors overview**.
+
+```yaml
+view: 3d
+overview: true
+```
+
+- Every **indoor** floor stands at its own level, lowest first, with its own roof
+  on top. A basement simply extends the stack downwards.
+- The active floor's devices, room names, text and panels are lifted to that
+  storey, so a badge is drawn on the floor it belongs to and not at the foot of
+  the building.
+- A sensor panel anchored to a roof (`targetType: roof`) is drawn on that roof,
+  with its leader line. That is how a solar array or a water tank keeps its
+  readings: anchor the panel to the roof, and it shows in the overview.
+- Tapping a roof still zooms into the room beneath it and hides that roof.
+- **Off — the default — draws the active floor alone**, exactly as before. The
+  option does nothing in 2D, where there is no height to stack in; editing is
+  unaffected and stays the flat plan.
+
+Furniture is not drawn under the overview's roofs, which cover every storey. Draw
+the rooftop equipment as furniture in 2D and put the sensor on a roof-anchored
+panel, or keep `overview` off while you place things.
+
 ### Detailed 3D furniture
 
 In **Project → View → View**, choosing **3D isometric** reveals **3D furniture**.
@@ -822,6 +850,10 @@ The expanded catalog includes beds, a bunk bed, vanity and indoor palm:
 
 Appliance panels, the rug border and water-heater fittings remain lightweight
 geometry. The stairs model is 220 cm high; use `height3d` for another height.
+It is an open-riser flight between two side stringers (_patins_): the beams run
+from the floor to the last step under the treads and follow the slope. Their
+thickness is 4 of the model's 90 cm width, so it stays proportional when the
+stairs are resized.
 
 ![Air handler, rug, water heater and 220 cm stairs](img/furniture-3d-details.png)
 
@@ -843,6 +875,12 @@ selecting a view in the editor removes the old alias.
   eases to its new position over half a second, the same travel the flat view's
   leaf uses, and goes straight there for viewers whose system asks for reduced
   motion. Scrubbing history steps from state to state without easing.
+- A door's leaf is a 4-unit slab standing in its frame, not a flat plane: shut,
+  the slab is drawn ajar at 25° so it reads as a door rather than as a patch of
+  wall in the doorway; open, it swings to the angle its entity reports, up to
+  90°. The leaf fills the door opening from the floor to the height the wall was
+  cut for it, and `panels` still split it into aligned solid and glazed layers.
+  The 2D plan keeps the exact swing symbol.
 - A [roof window](#roof-windows) lies in the roof plane at the wall tops, the
   rectangle it is, and tilts up out of the roof from its hinge as the sash opens.
   Its blind is drawn flat under the glass, as far down as the cover reports. It
@@ -932,6 +970,8 @@ roomFocus:
   interval: 10         # seconds per room before it moves on
   rooms: [kitchen, living]   # the visiting order, defaulting to the floor's own
 ```
+
+In the editor, Project → View → Rooms has **Room arrows**, **Cycle rooms every** and **Room order**. Room order is the `rooms` list as comma-separated area ids, and it appears only while room focus is on.
 
 The controls step forwards and backwards through the rooms of the floor on show,
 wrapping at both ends. From the whole plan, forwards goes to the first room and
