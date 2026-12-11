@@ -8814,7 +8814,7 @@ export class FloorplanCardEditor extends LitElement {
         ${this._renderEssentialForm(itemEntityForm(it, areaEntities), ["entity"], apply)}
         ${this._renderEssentialForm(itemIdentityForm(it), ["name", "showName"], apply)}
         ${this._renderEssentialForm(itemShowStateForm(it), ["showState"], apply)}
-        ${this._renderEssentialForm(itemBadgeForm(it, undefined, this._config.overlayScale), ["size", "angle", "elevationFrom"], apply)}
+        ${this._renderEssentialForm(itemBadgeForm(it, undefined, this._config.overlayScale), ["size", "angle"], apply)}
         ${this._renderItemIconRow(it)}
         ${this._renderRoofChips(roofsOver)}
       `;
@@ -8855,7 +8855,12 @@ export class FloorplanCardEditor extends LitElement {
                 this._config.overlayScale,
                 badgeFillFraction({ fill: true }, itemRawValue(it, it.entity ? this.hass?.states[it.entity] : undefined)) !== undefined
               ),
-              ["badgeMode", "picture", "badgeEntity", "badgeDecimals", "fill", "fillMin", "fillMax"]
+              // The badge's mounting height in the isometric view belongs with
+              // the badge, not in the quick Properties strip: it was named
+              // nowhere here, so the only way to reach it was that strip, and
+              // the page this control is asked for had no such field. Named in
+              // one place only, as every field is (see `expectEveryFieldOnce`).
+              ["badgeMode", "picture", "badgeEntity", "badgeDecimals", "fill", "fillMin", "fillMax", "elevationFrom"]
             ),
             apply
           )

@@ -1620,7 +1620,12 @@ export function itemBadgeForm(
       let out = p;
       if ("elevationFrom" in out) {
         const { elevationFrom, ...rest } = out;
-        out = { ...rest, elevation: { from: normalizeElevationFrom(elevationFrom) } };
+        const from = normalizeElevationFrom(elevationFrom);
+        // Mounting height over an existing `elevation`, never instead of it: a
+        // badge only has `from` today, but replacing the object is what would
+        // drop anything else a hand-written config keeps there. Same rule as
+        // `furnitureForm`, which has to preserve `to`.
+        out = { ...rest, elevation: { ...it.elevation, from } };
       }
       // The dropdown speaks strings; the config stores "primary" or an index.
       // Written as a number so the legacy "secondary" spelling stops spreading

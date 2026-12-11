@@ -296,6 +296,41 @@ function floorMemoryKey(floors: readonly Floor[]): string {
   return floors.map((f) => f.id).join("|");
 }
 
+/** Masonry size units and Sections grid rows the default 5:3 canvas fills. */
+const DEFAULT_CARD_SIZE = 6;
+const DEFAULT_GRID_ROWS = 8;
+/** A plan can reserve a lot of rows, but not an unbounded amount of them. */
+const MAX_GRID_ROWS = 24;
+
+/**
+ * The space a dashboard must reserve for the plan, from the canvas it draws.
+ *
+ * The plan keeps its own aspect ratio (`width` × `height`), so a portrait plan
+ * is taller than the default 5:3 one and needs more room: the same drawing at
+ * the same width. Reporting a constant instead — which this card used to do —
+ * leaves the card taller than the slot the dashboard reserved for it, and the
+ * drawing then paints over whatever sits below it. In edit mode that is the
+ * next card's edit button, which is why the button looked hidden under other
+ * elements and why resizing the card or viewing it on a phone changed it.
+ */
+function reservedFor(width: unknown, height: unknown, base: number, min: number): number {
+  const w = cssNumber(width, DEFAULT_WIDTH);
+  const h = cssNumber(height, DEFAULT_HEIGHT);
+  if (!(w > 0) || !(h > 0)) return base;
+  const rows = Math.round((base * h * DEFAULT_WIDTH) / (w * DEFAULT_HEIGHT));
+  return Math.max(min, Math.min(MAX_GRID_ROWS, rows));
+}
+
+/** Masonry size (~50px) for a canvas of these dimensions. */
+export function cardSizeFor(width: unknown, height: unknown): number {
+  return reservedFor(width, height, DEFAULT_CARD_SIZE, 2);
+}
+
+/** Sections grid rows (~56px) for a canvas of these dimensions. */
+export function gridRowsFor(width: unknown, height: unknown): number {
+  return reservedFor(width, height, DEFAULT_GRID_ROWS, 4);
+}
+
 @customElement("home-plan-card")
 export class FloorplanCard extends LitElement {
   private readonly _furnitureModelCache = new FurnitureModelCache();
@@ -701,7 +736,7 @@ export class FloorplanCard extends LitElement {
   }
 
   public getCardSize(): number {
-    return 6;
+    return cardSizeFor(this._config?.width, this._config?.height);
   }
 
   public static async getConfigElement() {
@@ -726,7 +761,8 @@ export class FloorplanCard extends LitElement {
    * getStubConfig are the static ones, called before any instance exists).
    */
   public getGridOptions() {
-    return { columns: 12, rows: 8, min_columns: 6, min_rows: 4 };
+    const rows = gridRowsFor(this._config?.width, this._config?.height);
+    return { columns: 12, rows, min_columns: 6, min_rows: Math.min(rows, 4) };
   }
 
   /**
