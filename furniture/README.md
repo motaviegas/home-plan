@@ -14,6 +14,19 @@ is why you can paste a stranger's symbol into your dashboard without reading it 
 there is no `<script>`, no `on*` handler, no `javascript:` href, and no colour to smuggle a
 `url()` into. That is also the constraint you have to draw within.
 
+## Hero props
+
+A symbol can also ask for the WebGL hero layer, which draws a prepared mesh
+instead of prisms when the card has `heroes: true`:
+
+```jsonc
+"hero": { "model": "hero-test" }
+```
+
+The `model` names a GLB shipped in `src/hero/models/`. `model3d` stays required:
+it is what the 3D view draws whenever the layer is off, unsupported or still
+loading. See [Hero props](../docs/hero-props.md) and `tools/prepare-hero.mjs`.
+
 ## The shape of a file
 
 ```jsonc

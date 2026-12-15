@@ -48,6 +48,7 @@ quotes when saving while retaining the required quotes around `'y'`.
 | `furniture3d` | boolean | `false` | Opt in to detailed furniture models in the isometric view; missing models retain block rendering. See [3D furniture](appearance.md#detailed-3d-furniture). |
 | `furnitureSeparateSection` | boolean | `false` | With detailed models enabled, use a separate furniture cut instead of `wallHeight`. |
 | `furnitureSectionHeight` | number | `180` | Separate furniture cut height in canvas units, clamped to 0–400. Used only when both furniture options are enabled. |
+| `heroes` | boolean | `false` | Draw prepared meshes with WebGL over the plan, in the 3D view only. A symbol opts in with a `hero` block; without it, or without WebGL, every piece draws its `model3d` as before. The layer is a separate file, fetched only while this is on. See [Hero props](hero-props.md). |
 | `wallOpacity` | number | `1` | Standing wall opacity, clamped to 0–1. Furniture and opening panels keep their own paint. Ignored in 2D. |
 | `showDeadSpaces` | boolean | `false` | Hatch every space the walls seal off that no door or window reaches, worked out from the walls and openings themselves. See [Dead spaces](behavior.md#dead-spaces). |
 | `sunDimming` | boolean | `false` | Dim through dusk, brighten through dawn, from the HA instance's sun. See [Follow the sun](lighting.md#follow-the-sun). |

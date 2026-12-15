@@ -1312,7 +1312,8 @@ export type FurnitureType =
   | "quarterTub"
   | "cornerShowerCurved"
   | "awning"
-  | "curtain";
+  | "curtain"
+  | "heroCar";
 
 /**
  * Which end of an L-shaped sectional the chaise sits on, facing the sofa from
@@ -2342,6 +2343,17 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
   furnitureSeparateSection?: boolean;
   /** Furniture section height in canvas units; defaults to 180 when enabled. */
   furnitureSectionHeight?: number;
+  /**
+   * Draw prepared meshes with WebGL, over the plan and only in the 3D view
+   * (P1). The layer is a separate chunk, fetched on the first render that needs
+   * it; with this off nothing is fetched and nothing is drawn.
+   *
+   * A symbol opts in with its own `hero` block. Without WebGL, while the chunk
+   * loads, or if the model is rejected, that symbol draws its `model3d` exactly
+   * as it does today — the layer is an upgrade, never the only way to see a
+   * piece. See `docs/hero-props.md`.
+   */
+  heroes?: boolean;
   /**
    * Built-in skin id (issue #122), e.g. `odnetnin`, `pastel`, `tron`. Restyles
    * the whole plan at once — paper, walls, badges, accents — by supplying the

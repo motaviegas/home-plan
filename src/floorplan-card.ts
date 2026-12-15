@@ -231,6 +231,10 @@ import { AmountTween, OPENING_TWEEN_MS, rafTweenFrames } from "./opening-tween";
 import { RotationTween } from "./rotation";
 import { focusOrder, normalizeRoomFocus, stepFocus } from "./room-focus";
 import { isWholePlan, MAX_PLAN_ZOOM, panBy, pastPanThreshold, stepZoom, zoomAt } from "./plan-zoom";
+// Types only. The hero layer itself is a separate chunk and must never be
+// imported for real here, or three.js would land in every dashboard's bundle.
+import type { HeroFrame, HeroPropSpec } from "./hero/hero-geometry";
+import type { HeroLayerHandle, HeroViewport } from "./hero";
 import {
   type GestureLike,
   GESTURE_TAIL_MS,
@@ -483,6 +487,24 @@ export class FloorplanCard extends LitElement {
    */
   private _pickerPreview = false;
 
+  /**
+   * The WebGL hero layer (`heroes: true`), once it has loaded. Deliberately not
+   * reactive: the layer draws itself, and a Lit render per pointer move would
+   * be a render per pixel. See `_syncHeroLayer`.
+   */
+  private _hero?: HeroLayerHandle;
+  /** A mount is in flight, so a second update cannot build a second renderer. */
+  private _heroMounting = false;
+  /**
+   * Set once, when there is no WebGL2 or the chunk cannot load. Never retried:
+   * the SVG already draws every piece, so there is nothing a retry would add —
+   * and a failed chunk fetch on every update would be a request storm.
+   */
+  private _heroUnavailable = false;
+  /** What the loaded layer is showing, and what it last drew. */
+  private _heroKey = "";
+  private _heroSig = "";
+
   public connectedCallback(): void {
     super.connectedCallback();
     // The picker's tile draws a sample plan instead of an empty canvas. Only
@@ -722,6 +744,7 @@ export class FloorplanCard extends LitElement {
     super.updated(changed);
     this._watchPlanFit();
     this._syncAutoLabels();
+    this._syncHeroLayer();
     if (changed.has("hass") || changed.has("_activeFloorId")) {
       this._syncHistoryServiceContext();
     }
@@ -1109,6 +1132,158 @@ export class FloorplanCard extends LitElement {
     return typeof view === "string" && view !== "2d" && view !== "plan";
   }
 
+  /** `heroes: true`, the 3D view on screen, and nothing has failed yet. */
+  private get _heroOn(): boolean {
+    if (this._config?.heroes !== true || this._heroUnavailable) return false;
+    const view: unknown = this._viewOverride ?? this._config.view ?? this._config.projection;
+    return typeof view === "string" && view !== "2d" && view !== "plan";
+  }
+
+  /**
+   * True when this browser can hand out a WebGL2 context. Probed with a
+   * throw-away canvas, because asking the real one would claim it for the
+   * failed attempt and the card could never try again in another card.
+   */
+  private _hasWebGL2(): boolean {
+    try {
+      return !!document.createElement("canvas").getContext("webgl2");
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Keep the hero layer in step with what is on screen (P1).
+   *
+   * The canvas is Lit's: it exists exactly while `_heroOn`, inside `.plan-zoom`,
+   * so pan, zoom, the room framing and the viewer's turn all happen to it
+   * through the CSS transform the card already maintains. Nothing here re-asks
+   * for a frame that has not changed, which is why an idle dashboard costs no
+   * GPU work at all.
+   */
+  private _syncHeroLayer(): void {
+    const canvas = this.renderRoot.querySelector<HTMLCanvasElement>("canvas.hero-layer");
+    if (!canvas) {
+      this._dropHero();
+      return;
+    }
+    const c = this._config;
+    if (!c) return;
+    // `.plan-zoom` is `position:absolute; inset:0`, and a CSS transform does not
+    // change layout, so this is the plan box at 1× whatever the view is doing.
+    const host = canvas.parentElement as HTMLElement | null;
+    const pxW = host?.clientWidth ?? 0;
+    const pxH = host?.clientHeight ?? 0;
+    if (!(pxW > 0 && pxH > 0)) return; // not laid out yet; a later update asks again
+
+    const active = this._activeFloor(c);
+    const rot = this._rotation.value;
+    const frame = this._frame(c, rot, active);
+    const viewport: HeroViewport = { pxW, pxH, dpr: typeof window === "undefined" ? 1 : window.devicePixelRatio || 1 };
+    const props = this._heroProps(c, active);
+    const key = props.map((p) => `${p.model}|${p.x}|${p.y}|${p.w}|${p.h}|${p.angle ?? 0}|${p.color ?? ""}`).join(";");
+
+    if (this._hero) {
+      if (key !== this._heroKey) this._dropHero();
+      else {
+        const sig = `${rot}|${frame.w}|${frame.h}|${frame.wallHeight}|${pxW}|${pxH}|${viewport.dpr}`;
+        if (sig !== this._heroSig) {
+          this._heroSig = sig;
+          this._hero.setFrame(frame, rot, viewport);
+        }
+        return;
+      }
+    }
+    if (!props.length || this._heroMounting) return;
+    void this._mountHero(canvas, frame, rot, { w: c.width, h: c.height }, viewport, props, key);
+  }
+
+  /** The placed pieces whose symbol asks for the layer, in the active floor. */
+  private _heroProps(c: FloorplanCardConfig, active: Floor): HeroPropSpec[] {
+    const catalog = symbolCatalog(c.symbols);
+    const out: HeroPropSpec[] = [];
+    for (const f of active.furniture) {
+      const model = catalog[f.type]?.hero?.model;
+      if (!model || !isFurnitureVisible(f, this.hass)) continue;
+      out.push({
+        id: f.id,
+        model,
+        x: f.x,
+        y: f.y,
+        w: f.w,
+        h: f.h,
+        angle: f.angle,
+        // The same colour the SVG block would use, so the swap does not jump.
+        color: furnitureColor(f, f.entity ? this.hass?.states[f.entity]?.state : undefined) ?? cssColor(f.color) ?? FURNITURE_COLOR,
+      });
+    }
+    return out;
+  }
+
+  /** Load the chunk and build the layer. Every failure ends at the SVG. */
+  private async _mountHero(
+    canvas: HTMLCanvasElement,
+    frame: HeroFrame,
+    rot: number,
+    plan: { w: number; h: number },
+    viewport: HeroViewport,
+    props: HeroPropSpec[],
+    key: string
+  ): Promise<void> {
+    this._heroMounting = true;
+    try {
+      if (!this._hasWebGL2()) {
+        // No WebGL2 here: drop the canvas now rather than asking for another
+        // render from inside this one, and let the SVG be the whole picture.
+        this._heroUnavailable = true;
+        canvas.remove();
+        return;
+      }
+      const mod = await this._loadHeroLayer();
+      // The card can be reconfigured, moved to another floor or taken off the
+      // page while the chunk downloads, so the node in hand may be stale.
+      const live = this.renderRoot.querySelector<HTMLCanvasElement>("canvas.hero-layer");
+      if (!live || live !== canvas || !this._heroOn) return;
+      this._dropHero();
+      this._hero = await mod.createHeroLayer(live, { frame, rot, plan, viewport, props, tone: FURNITURE_COLOR });
+      this._heroKey = key;
+      this._heroSig = `${rot}|${frame.w}|${frame.h}|${frame.wallHeight}|${viewport.pxW}|${viewport.pxH}|${viewport.dpr}`;
+    } catch (err) {
+      // No WebGL, no chunk, or a model the layer rejected. The SVG is already
+      // drawing the piece, so nothing is missing from the picture; the message
+      // is a debug aid, not a user-facing error.
+      this._heroUnavailable = true;
+      console.debug("[home-plan] hero layer unavailable:", err);
+      // A dead canvas is invisible (alpha 0, no pointer events), but it is still
+      // a GPU context; take it out now and let the next render agree.
+      canvas.remove();
+    } finally {
+      this._heroMounting = false;
+    }
+  }
+
+  /**
+   * The chunk, by URL rather than by specifier: Vite has to leave this import
+   * alone (three.js must not be inlined into the card) and the file sits next
+   * to the bundle in `dist/`. Same shape as the editor's PDF reader, and the
+   * reason `vite.hero.config.ts` builds it.
+   */
+  private _loadHeroLayer(): Promise<typeof import("./hero")> {
+    // Built from `import.meta.url` rather than written as `new URL(...)`: the
+    // bundler rewrites the literal form and looks for the file at build time,
+    // which it is right to complain about — the chunk only exists in `dist/`.
+    const url = `${import.meta.url.replace(/[^/]*$/, "")}home-plan-hero.js`;
+    return import(/* @vite-ignore */ url) as Promise<typeof import("./hero")>;
+  }
+
+  /** Release the GPU side; the canvas is Lit's and goes with its template. */
+  private _dropHero(): void {
+    this._hero?.dispose();
+    this._hero = undefined;
+    this._heroKey = "";
+    this._heroSig = "";
+  }
+
   /** "+" (1) or "−" (-1), about the centre of what is on screen. */
   private _zoomStep(dir: 1 | -1): void {
     this._setViewZoom(stepZoom(this._shownZoom, dir));
@@ -1457,6 +1632,7 @@ export class FloorplanCard extends LitElement {
     if (this._wheelIdle) clearTimeout(this._wheelIdle);
     this._wheelIdle = undefined;
     this._clearPinch();
+    this._dropHero();
     // Orientation subscription for the per-screen rotations (issue #237).
     // Folded in here rather than declared as a second `disconnectedCallback`:
     // a class may only have one, and the later declaration would silently
@@ -3667,6 +3843,10 @@ export class FloorplanCard extends LitElement {
             ${iso ? this._renderIsoPanelLeaderLines(visiblePanels, c, rot) : nothing}
           </svg>`
         )}
+          <!-- Hero props (P1): an empty canvas the WebGL layer draws into. It
+               is Lit's node, so it lives exactly as long as the option is on
+               and the 3D view is showing; the layer only ever writes pixels. -->
+          ${this._heroOn ? html`<canvas class="hero-layer" aria-hidden="true"></canvas>` : nothing}
           <div
             class="items"
             style="--fp-inv-zoom:${zoomedOverlayScale(zoom.scale, c.zoomedOverlayScale)};--fp-furniture-inv-zoom:${1 / zoom.scale};"
@@ -4152,6 +4332,18 @@ export class FloorplanCard extends LitElement {
       cursor: grab;
     }
     .plan.nav3d.panning { cursor: grabbing; }
+    /* Hero props (P1). The canvas covers the plan box inside .plan-zoom, so it
+       inherits the pan, the zoom and the viewer's turn from the transform the
+       card already writes; pointer-events none keeps every tap, hold and
+       double-tap on the SVG underneath. The .items overlay comes after it, so
+       badges and labels stay above the mesh. */
+    .hero-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
     .zoom-steps {
       position: absolute;
       right: 8px;
