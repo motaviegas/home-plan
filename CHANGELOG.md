@@ -3,6 +3,16 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.10
+
+### Faster WebGL orbit
+
+- Turning the house no longer rebuilds the scene, the SVG plan or the
+  framebuffer on every pointer move. Only the camera and the overlay move, so
+  the view follows the hand.
+- The SVG plan is not built at all in this view. A room can no longer be tapped
+  there; devices still toggle.
+
 ## 0.0.9
 
 ### WebGL 3D view

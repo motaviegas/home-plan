@@ -424,7 +424,10 @@ export class FloorplanCard extends LitElement {
   private _webgl?: WebglLayerHandle;
   private _webglScene?: WebglScene;
   private _webglSig = "";
+  private _webglSceneRef?: WebglScene;
   private _webglMounting = false;
+  /** This update only moves the camera: keep the scene and the SVG out of it. */
+  private _orbitOnly = false;
   private _webglUnavailable = false;
   private _orbitDrag?: { id: number; x: number; y: number; mode: "rotate" | "pan"; moved: boolean };
   private readonly _orbitPts = new Map<number, { x: number; y: number }>();
@@ -2108,10 +2111,16 @@ export class FloorplanCard extends LitElement {
     const viewport = { pxW, pxH, dpr: typeof window === "undefined" ? 1 : window.devicePixelRatio || 1 };
     const orbit = this._orbitFor(this._displayConfig());
     if (this._webgl) {
-      const sig = `${this._webglScene.prisms.length}|${this._webglScene.prisms.map((p) => p.color).join(",")}`;
-      if (sig !== this._webglSig) {
-        this._webglSig = sig;
-        this._webgl.setScene(this._webglScene);
+      // Only a scene this render actually rebuilt is worth comparing: an orbit
+      // frame hands back the same object, and rebuilding the geometry for it
+      // would cost more than the draw.
+      if (this._webglScene !== this._webglSceneRef) {
+        this._webglSceneRef = this._webglScene;
+        const sig = `${this._webglScene.prisms.length}|${this._webglScene.prisms.map((p) => p.color).join(",")}`;
+        if (sig !== this._webglSig) {
+          this._webglSig = sig;
+          this._webgl.setScene(this._webglScene);
+        }
       }
       this._webgl.setCamera(orbit, viewport);
       return;
@@ -2139,6 +2148,7 @@ export class FloorplanCard extends LitElement {
       const live = this.renderRoot.querySelector<HTMLCanvasElement>("canvas.webgl-3d");
       if (!live || live !== canvas || !this._webglOn) return;
       this._webgl = mod.createWebglLayer(live, { scene, orbit, viewport });
+      this._webglSceneRef = scene;
       this._webglSig = `${scene.prisms.length}|${scene.prisms.map((p) => p.color).join(",")}`;
     } catch (err) {
       // No chunk, no context, or a scene the layer rejected: the SVG view is
@@ -2162,6 +2172,7 @@ export class FloorplanCard extends LitElement {
   private _dropWebgl(): void {
     this._webgl?.dispose();
     this._webgl = undefined;
+    this._webglSceneRef = undefined;
     this._webglSig = "";
   }
 
@@ -2210,6 +2221,7 @@ export class FloorplanCard extends LitElement {
       this._orbit = next;
       this._orbitFrame ??= requestAnimationFrame(() => {
         this._orbitFrame = undefined;
+        this._orbitOnly = true;
         this.requestUpdate();
       });
       return;
@@ -2226,6 +2238,7 @@ export class FloorplanCard extends LitElement {
     this._orbit = d.mode === "pan" ? orbitPan(s, dx, dy, c.width, c.height) : orbitRotate(s, dx, dy);
     this._orbitFrame ??= requestAnimationFrame(() => {
       this._orbitFrame = undefined;
+      this._orbitOnly = true;
       this.requestUpdate();
     });
   };
@@ -2247,6 +2260,7 @@ export class FloorplanCard extends LitElement {
     this._orbit = next;
     this._orbitFrame ??= requestAnimationFrame(() => {
       this._orbitFrame = undefined;
+      this._orbitOnly = true;
       this.requestUpdate();
     });
   };
@@ -2255,6 +2269,7 @@ export class FloorplanCard extends LitElement {
     if (ev.key === "Escape") {
       ev.preventDefault();
       this._orbit = undefined;
+      this._orbitOnly = true;
       this.requestUpdate();
       return true;
     }
@@ -2269,6 +2284,7 @@ export class FloorplanCard extends LitElement {
     const c = this._displayConfig();
     const fit = orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight));
     this._orbit = orbitZoom(this._orbitFor(c), dir > 0 ? 1 / 1.4 : 1.4, fit.radius);
+    this._orbitOnly = true;
     this.requestUpdate();
   }
 
@@ -3796,7 +3812,12 @@ export class FloorplanCard extends LitElement {
     // the box keeps the plan's own ratio instead of the isometric canvas's.
     const webgl = this._webglOn;
     const dims = webgl ? { w: c.width, h: c.height } : projectedCanvasSize(frame);
-    this._webglScene = webgl ? this._webglSceneFor(c, active, renderHass) : undefined;
+    // An orbit frame only moves the camera. Rebuilding the scene for every
+    // pointer move is what made the view feel slow: it is the same picture
+    // from another angle, so the prisms are kept and only the camera changes.
+    if (!webgl) this._webglScene = undefined;
+    else if (!(this._orbitOnly && this._webglScene)) this._webglScene = this._webglSceneFor(c, active, renderHass);
+    this._orbitOnly = false;
     const rotTransform = planRotationTransform(c.width, c.height, rot);
     // The isometric view (issue #261): one more transform outside the
     // rotation, and the walls and furniture stand up in a layer of their own
@@ -4179,7 +4200,10 @@ export class FloorplanCard extends LitElement {
                Recolouring a palette entry (issue #265) is the same change seen
                from the other end — a custom property moving under a var() in a
                presentation attribute — so it is in this key too. -->
-          ${keyed(
+          <!-- WebGL 3D draws the plan itself, so the SVG is not built at all:
+               it used to be built and hidden, which cost a full plan render on
+               every orbit frame. The canvas is the picture. -->
+          ${webgl ? nothing : keyed(
           `${c.skin ?? ""}|${paletteKey(c.palette)}|${c.appearance}`,
           svg`<svg viewBox="0 0 ${dims.w} ${dims.h}" preserveAspectRatio="none">
             <g transform=${projTransform || nothing}>

@@ -158,6 +158,8 @@ export function createWebglLayer(canvas: HTMLCanvasElement, options: WebglLayerO
     draw();
   }
 
+  let box = { pxW: 0, pxH: 0, dpr: 0 };
+
   function setCamera(orbit: OrbitState, viewport: WebglViewport): void {
     const aspect = viewport.pxH > 0 ? viewport.pxW / viewport.pxH : 1;
     camera.aspect = aspect;
@@ -169,8 +171,14 @@ export function createWebglLayer(canvas: HTMLCanvasElement, options: WebglLayerO
     camera.up.set(0, 0, 1);
     camera.lookAt(new Vector3(target[0], target[1], target[2]));
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(viewport.dpr || 1, MAX_DPR));
-    renderer.setSize(viewport.pxW, viewport.pxH, false);
+    // Resizing reallocates the framebuffer, so only do it when the box really
+    // changed: an orbit frame keeps the same box and must not pay for it.
+    const dpr = Math.min(viewport.dpr || 1, MAX_DPR);
+    if (box.pxW !== viewport.pxW || box.pxH !== viewport.pxH || box.dpr !== dpr) {
+      box = { pxW: viewport.pxW, pxH: viewport.pxH, dpr };
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(viewport.pxW, viewport.pxH, false);
+    }
     // The light follows the camera's distance, so a zoomed-in plan is lit the
     // same as a whole one.
     sun.position.set(position[0] + orbit.radius * 0.4, position[1] - orbit.radius * 0.7, position[2] + orbit.radius);

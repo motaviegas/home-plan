@@ -23,7 +23,7 @@ view by itself.
 | Wheel, or two fingers spreading | Zooms |
 | `+` / `−` | Zoom in steps |
 | `Escape` | Back to the fitted view |
-| Tap | Still a tap: a room opens, a device toggles |
+| Tap | A device toggles. A room does not open: the SVG that carries the room hit targets is not drawn in this view |
 
 The whole gesture belongs to the card here (`touch-action: none`), because a 3D
 viewer that leaves the vertical swipe to the page cannot be tilted. That is the
@@ -43,6 +43,13 @@ one place this view differs from `navigation3d`, which keeps the page's scroll.
 - Daylight, moonlight and `line-art` (line art always uses the SVG view).
 - Room zoom: the camera owns the view, so tapping a room opens its panel but
   does not reframe it.
+
+## Why it is fast
+
+An orbit frame moves the camera and nothing else. The card does not rebuild the
+scene, does not resize the framebuffer, and does not build the SVG plan (which
+is why a room cannot be tapped here). Only the camera and the HTML overlay
+move.
 
 ## Cost
 
