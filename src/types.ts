@@ -2581,6 +2581,20 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
    */
   navigation2d?: boolean;
   /**
+   * How the 3D view is drawn. `svg` (default) is the isometric drawing the
+   * card has always used: crisp, cheap, and fixed at one elevation. `webgl`
+   * draws the same floor with three.js and a real orbit camera — drag turns
+   * the house and tilts it, the right button or two fingers move it, the wheel
+   * or a pinch zooms — in a separate chunk fetched only when this is on.
+   *
+   * What it draws today: room slabs, walls and furniture (from each symbol's
+   * `model3d`). It does not draw openings, roofs, the floor image, daylight or
+   * `line-art`, and room zoom does not apply (the camera owns the view). If
+   * WebGL2 is missing, or the chunk cannot load, the card falls back to the
+   * SVG view by itself. See `docs/webgl-3d.md`.
+   */
+  renderer?: "svg" | "webgl";
+  /**
    * Under `overlayScale: plan`, size the overlay as though the displayed plan
    * were at least this wide (px). All overlay measures stop shrinking together.
    * Unset or zero keeps normal scaling; ignored in fixed-pixel mode.

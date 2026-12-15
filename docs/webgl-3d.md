@@ -1,0 +1,60 @@
+# WebGL 3D (`renderer: "webgl"`)
+
+The card's 3D view has always been an isometric SVG drawing: crisp, cheap, and
+fixed at one elevation. `renderer: "webgl"` draws the same floor with three.js
+and a real orbit camera, so the house can be turned **and tilted**, moved and
+zoomed like a 3D viewer.
+
+```yaml
+view: 3d
+renderer: webgl
+```
+
+The SVG view stays the default, and stays the editor's drawing surface. If
+WebGL2 is missing, or the extra file cannot load, the card falls back to the SVG
+view by itself.
+
+## Gestures
+
+| Gesture | Result |
+| --- | --- |
+| Drag (left button, or one finger) | Turns the house: across turns it, up and down tilts it |
+| Right-drag, or two fingers moving together | Moves the picture |
+| Wheel, or two fingers spreading | Zooms |
+| `+` / `−` | Zoom in steps |
+| `Escape` | Back to the fitted view |
+| Tap | Still a tap: a room opens, a device toggles |
+
+The whole gesture belongs to the card here (`touch-action: none`), because a 3D
+viewer that leaves the vertical swipe to the page cannot be tilted. That is the
+one place this view differs from `navigation3d`, which keeps the page's scroll.
+
+## What it draws
+
+- Room slabs, in their own colours.
+- Walls, with their thickness and height (railings included).
+- Furniture, from each symbol's `model3d` parts, in its own colour.
+
+## What it does not draw yet
+
+- Openings (doors, windows, skylights, passages).
+- Roofs.
+- The floor background image.
+- Daylight, moonlight and `line-art` (line art always uses the SVG view).
+- Room zoom: the camera owns the view, so tapping a room opens its panel but
+  does not reframe it.
+
+## Cost
+
+The renderer is a separate file, `dist/home-plan-webgl.js`, fetched only while
+`renderer: "webgl"` is on and the 3D view is showing. It bundles three.js, so it
+is about the size of the hero chunk (roughly 600 KB raw, 150 KB gzip). A
+dashboard that does not ask for it never downloads it.
+
+## Why a second renderer
+
+The SVG projection is affine and fixed at 30°: turning the house is a rotation
+of the plan, but tilting it would mean rewriting the projection, the shading,
+the visible-face tests and the painter order. A perspective camera gives the
+tilt for free, and the card's HTML overlay (badges, labels, text, panels) is
+placed by the same projection the camera uses, so it follows the house.

@@ -188,7 +188,7 @@ describe("project headings (issue #433)", () => {
     const c = config();
     c.overlayScale = "plan";
     expect(layout(await page("view", c))).toEqual([
-      ["View", ["view", "appearance", "showViewControls", "showExport"]],
+      ["View", ["view", "renderer", "appearance", "showViewControls", "showExport"]],
       ["Rotation", ["rotation", "rotationPortrait", "rotationLandscape"]],
       ["Size", ["overlayScale", "overlayMinWidth", "compactHeader"]],
       ["Rooms", ["zoomedOverlayAuto", "zoomedOverlayScale", "roomFocusControls", "roomFocusInterval", "zoomControls", "navigation3d", "navigation2d"]],

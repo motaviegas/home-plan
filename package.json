@@ -1,10 +1,10 @@
 {
   "name": "home-plan-card",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "Interactive floorplan card for Home Assistant with a visual editor for walls, doors, windows, furniture, text and device/light controls",
   "type": "module",
   "scripts": {
-    "build": "vite build && vite build --config vite.hero.config.ts",
+    "build": "vite build && vite build --config vite.hero.config.ts && vite build --config vite.webgl.config.ts",
     "watch": "vite build --watch",
     "dev": "vite build --watch",
     "ha": "npm run build && node docker/prepare.mjs && docker compose -f docker/docker-compose.yml up",

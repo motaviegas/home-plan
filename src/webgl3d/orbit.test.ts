@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import {
+  ORBIT_MAX_PHI,
+  ORBIT_MIN_PHI,
+  ORBIT_MAX_RADIUS_FACTOR,
+  ORBIT_MIN_RADIUS_FACTOR,
+  orbitDirection,
+  orbitFit,
+  orbitPan,
+  orbitProject,
+  orbitRotate,
+  orbitZoom,
+} from "./orbit";
+
+const fit = orbitFit(1000, 600, 60);
+
+describe("orbitFit", () => {
+  it("frames the plan from a three-quarter view, looking at its middle", () => {
+    expect(fit.radius).toBeGreaterThan(0);
+    expect(fit.target).toEqual({ x: 500, y: 300, z: 18 });
+    expect(fit.phi).toBeGreaterThan(0.5);
+    expect(fit.phi).toBeLessThan(1.2);
+  });
+
+  it("survives a plan with no size", () => {
+    const s = orbitFit(0, 0, 0);
+    expect(Number.isFinite(s.radius)).toBe(true);
+    expect(s.radius).toBeGreaterThan(0);
+  });
+});
+
+describe("orbitProject", () => {
+  it("puts the point the camera looks at in the middle of the canvas", () => {
+    const p = orbitProject(fit, fit.target.x, fit.target.y, fit.target.z, 1000 / 600);
+    expect(p).not.toBeNull();
+    expect(p!.x).toBeCloseTo(0.5, 6);
+    expect(p!.y).toBeCloseTo(0.5, 6);
+  });
+
+  it("moves a point across the canvas as the camera turns", () => {
+    const a = orbitProject(fit, 100, 100, 0, 1000 / 600)!;
+    const b = orbitProject(orbitRotate(fit, 200, 0), 100, 100, 0, 1000 / 600)!;
+    expect(Math.abs(a.x - b.x)).toBeGreaterThan(0.01);
+  });
+
+  it("says nothing for a point behind the camera", () => {
+    // The camera sits at target + offset; a point one more offset away is
+    // behind it, and must not be drawn.
+    const offset = fit.radius * Math.cos(fit.phi);
+    const behind = { x: fit.target.x, y: fit.target.y - offset * 2, z: fit.target.z + fit.radius * Math.sin(fit.phi) * 2 };
+    expect(orbitProject(fit, behind.x, behind.y, behind.z, 1)).toBeNull();
+  });
+
+  it("rejects a box with no aspect", () => {
+    expect(orbitProject(fit, 500, 300, 0, 0)).toBeNull();
+  });
+});
+
+describe("orbitRotate", () => {
+  it("turns on a horizontal drag and tilts on a vertical one", () => {
+    const s = orbitRotate(fit, 100, 0);
+    expect(s.theta).not.toBe(fit.theta);
+    expect(s.phi).toBe(fit.phi);
+    const t = orbitRotate(fit, 0, 100);
+    expect(t.phi).toBeLessThan(fit.phi);
+  });
+
+  it("keeps the elevation between its limits", () => {
+    expect(orbitRotate(fit, 0, 10_000).phi).toBe(ORBIT_MIN_PHI);
+    expect(orbitRotate(fit, 0, -10_000).phi).toBe(ORBIT_MAX_PHI);
+  });
+
+  it("ignores a broken delta", () => {
+    expect(orbitRotate(fit, NaN, 0)).toBe(fit);
+  });
+});
+
+describe("orbitZoom", () => {
+  it("moves the camera in and out, inside the fitted range", () => {
+    expect(orbitZoom(fit, 0.5, fit.radius).radius).toBeCloseTo(fit.radius * 0.5);
+    expect(orbitZoom(fit, 1e6, fit.radius).radius).toBeCloseTo(fit.radius * ORBIT_MAX_RADIUS_FACTOR);
+    expect(orbitZoom(fit, 1e-6, fit.radius).radius).toBeCloseTo(fit.radius * ORBIT_MIN_RADIUS_FACTOR);
+  });
+
+  it("ignores a nonsense factor", () => {
+    expect(orbitZoom(fit, 0, fit.radius)).toBe(fit);
+    expect(orbitZoom(fit, NaN, fit.radius)).toBe(fit);
+  });
+});
+
+describe("orbitPan", () => {
+  it("moves the target with the hand, and keeps it near the plan", () => {
+    const moved = orbitPan(fit, 100, 50, 1000, 600);
+    expect(moved.target.x).not.toBe(fit.target.x);
+    const far = orbitPan(fit, 1e6, 1e6, 1000, 600);
+    expect(far.target.x).toBeLessThanOrEqual(1500);
+    expect(far.target.y).toBeLessThanOrEqual(900);
+  });
+
+  it("does nothing without a box", () => {
+    expect(orbitPan(fit, 10, 10, 0, 0)).toBe(fit);
+  });
+});
+
+describe("orbitDirection", () => {
+  it("reports a unit direction on screen", () => {
+    const d = orbitDirection(fit, 500, 300, 0, 100, 0, 1000 / 600);
+    expect(Math.hypot(d.x, d.y)).toBeCloseTo(1, 6);
+  });
+});

@@ -3217,6 +3217,13 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         selector: dropdown(opt("2d", "2D plan"), opt("3d", "3D isometric")),
       },
       {
+        name: "renderer",
+        label: "3D renderer",
+        helper:
+          "SVG is the isometric drawing the card has always used. WebGL draws the same floor with three.js and a real camera: drag turns and tilts the house, right-drag or two fingers move it, wheel or pinch zooms. It needs WebGL2 and loads a separate file; openings, roofs and the floor image are not drawn yet",
+        selector: dropdown(opt("svg", "SVG (default)"), opt("webgl", "WebGL (real 3D)")),
+      },
+      {
         name: "appearance", label: "Appearance",
         helper: "Line art uses crisp outlines on white while keeping devices and doors live",
         selector: dropdown(opt("normal", "Normal"), opt("line-art", "Line art")),
@@ -3440,6 +3447,7 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
       zoomControls: c.zoomControls === true,
       navigation3d: c.navigation3d === true,
       navigation2d: c.navigation2d === true,
+      renderer: c.renderer === "webgl" ? "webgl" : "svg",
       offlineStyle: offlineStyleOf(c),
     },
     toPatch: (p) => {
@@ -3480,6 +3488,8 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         out = { ...out, navigation3d: undefined };
       if ("navigation2d" in out && !out.navigation2d)
         out = { ...out, navigation2d: undefined };
+      if ("renderer" in out && out.renderer === "svg")
+        out = { ...out, renderer: undefined };
       if ("offlineStyle" in out && out.offlineStyle === DEFAULT_OFFLINE_STYLE)
         out = { ...out, offlineStyle: undefined };
       // Same again for the zoomed overlay: 1 means "no different while zoomed",

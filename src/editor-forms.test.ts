@@ -1633,6 +1633,7 @@ describe("wallForm / projectForm / floorImageForm", () => {
     const form = projectDisplayForm({ type: "t", width: 1000, height: 600 } as FloorplanCardConfig);
     expect(form.fields.map((x) => x.name)).toEqual([
       "view",
+      "renderer",
       "appearance",
       "showViewControls",
       "showExport",
@@ -2605,6 +2606,7 @@ describe("every field lands in exactly one panel group", () => {
     // disappears.
     const VIEW = [
       "view",
+      "renderer",
       "appearance",
       "showViewControls",
       "showExport",

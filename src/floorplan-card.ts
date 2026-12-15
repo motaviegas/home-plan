@@ -206,6 +206,7 @@ import {
   normalizeProjection,
   normalizeWallHeight,
   normalizeWallOpacity,
+  wallStandingHeight,
   projectedCanvasSize,
   projectPlanPoint,
   projectPlanDirection,
@@ -233,6 +234,9 @@ import { AmountTween, OPENING_TWEEN_MS, rafTweenFrames } from "./opening-tween";
 import { RotationTween } from "./rotation";
 import { focusOrder, normalizeRoomFocus, stepFocus } from "./room-focus";
 import { isWholePlan, MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT, panBy, pastPanThreshold, stepZoom, zoomAt } from "./plan-zoom";
+import { orbitDirection, orbitFit, orbitPan, orbitProject, orbitRotate, orbitZoom, type OrbitState } from "./webgl3d/orbit";
+import { boxPrism, segmentPrism, type WebglPrism, type WebglScene } from "./webgl3d/scene";
+import type { WebglLayerHandle } from "./webgl3d/layer";
 // Types only. The hero layer itself is a separate chunk and must never be
 // imported for real here, or three.js would land in every dashboard's bundle.
 import type { HeroFrame, HeroPropSpec } from "./hero/hero-geometry";
@@ -410,6 +414,22 @@ export class FloorplanCard extends LitElement {
    * (carry on as a plain drag rather than freezing).
    */
   private _pinchPts = new PointerPair();
+  /**
+   * WebGL 3D (`renderer: "webgl"`): the orbit camera, the layer that draws it,
+   * the scene the last render built, and the live pointers of a gesture. The
+   * camera is viewer state, like `_viewZoom`: it resets with the view, not with
+   * the configuration.
+   */
+  private _orbit?: OrbitState;
+  private _webgl?: WebglLayerHandle;
+  private _webglScene?: WebglScene;
+  private _webglSig = "";
+  private _webglMounting = false;
+  private _webglUnavailable = false;
+  private _orbitDrag?: { id: number; x: number; y: number; mode: "rotate" | "pan"; moved: boolean };
+  private readonly _orbitPts = new Map<number, { x: number; y: number }>();
+  private _orbitPinch?: { distance: number; radius: number; mx: number; my: number };
+  private _orbitFrame?: number;
   /** Where the current pinch started: the view, the fingers and the box. */
   private _pinchAnchor?: PinchAnchor;
   /** The view a pinch or a Safari gesture has reached but not committed yet. */
@@ -608,6 +628,10 @@ export class FloorplanCard extends LitElement {
     if (previous?.appearance !== config.appearance) this._appearanceOverride = undefined;
     if (["rotation", "rotationPortrait", "rotationLandscape"].some((key) =>
       previous?.[key] !== config[key])) this._rotation.jump(0);
+    // A new renderer or a new canvas is a new camera: the old orbit framed a
+    // different plan, so it is dropped rather than carried over.
+    if (previous?.renderer !== config.renderer || previous?.width !== config.width || previous?.height !== config.height)
+      this._orbit = undefined;
     // A view only outlives a config change while something can still open it.
     if (!config.zoomControls && config.navigation3d !== true && config.navigation2d !== true)
       this._viewZoom = undefined;
@@ -794,6 +818,7 @@ export class FloorplanCard extends LitElement {
     this._watchPlanFit();
     this._syncAutoLabels();
     this._syncHeroLayer();
+    this._syncWebglLayer();
     if (changed.has("hass") || changed.has("_activeFloorId")) {
       this._syncHistoryServiceContext();
     }
@@ -1138,6 +1163,7 @@ export class FloorplanCard extends LitElement {
    * key, so the room arrows above never see one twice.
    */
   private readonly _onZoomKey = (ev: KeyboardEvent): boolean => {
+    if (this._webglOn) return this._onOrbitKey(ev);
     if (!this._config?.zoomControls && !this._navigates) return false;
     if (ev.key === "Escape" && (this._viewZoom || this._zoomedAreaId !== undefined || (this._navigates && this._rotation.value !== 0))) {
       ev.preventDefault();
@@ -1212,7 +1238,7 @@ export class FloorplanCard extends LitElement {
 
   /** `heroes: true`, the 3D view on screen, and nothing has failed yet. */
   private get _heroOn(): boolean {
-    if (this._config?.heroes !== true || this._heroUnavailable) return false;
+    if (this._config?.heroes !== true || this._heroUnavailable || this._webglOn) return false;
     const view: unknown = this._viewOverride ?? this._config.view ?? this._config.projection;
     return typeof view === "string" && view !== "2d" && view !== "plan";
   }
@@ -1381,6 +1407,10 @@ export class FloorplanCard extends LitElement {
 
   /** "+" (1) or "−" (-1), about the centre of what is on screen. */
   private _zoomStep(dir: 1 | -1): void {
+    if (this._webglOn) {
+      this._orbitZoomStep(dir);
+      return;
+    }
     const next = stepZoom(this._shownZoom, dir, MAX_PLAN_ZOOM, this._navMargin);
     // Stepping down to 1x is the whole plan, pan included: under navigation a
     // 1x picture can stand off-centre, and the way back is the whole plan.
@@ -1637,7 +1667,7 @@ export class FloorplanCard extends LitElement {
 
   /** Safari's menu: there is none on a plan that navigates, and the press is a drag. */
   private readonly _onPlanContextMenu = (ev: Event): void => {
-    if (this._navigates) ev.preventDefault();
+    if (this._navigates || this._webglOn) ev.preventDefault();
   };
 
   /** WebKit's own gesture events (Safari, macOS and iOS): a whole pinch in three events. */
@@ -1760,6 +1790,9 @@ export class FloorplanCard extends LitElement {
     this._wheelIdle = undefined;
     this._clearPinch();
     this._dropHero();
+    this._dropWebgl();
+    if (this._orbitFrame !== undefined) cancelAnimationFrame(this._orbitFrame);
+    this._orbitFrame = undefined;
     // Orientation subscription for the per-screen rotations (issue #237).
     // Folded in here rather than declared as a second `disconnectedCallback`:
     // a class may only have one, and the later declaration would silently
@@ -1944,6 +1977,15 @@ export class FloorplanCard extends LitElement {
     rot: number,
     z = 0
   ): { p: { x: number; y: number }; d: { w: number; h: number } } {
+    // WebGL 3D: the overlay follows the orbit camera, not the isometric
+    // projection. The fractions are the same shape the percentages below
+    // expect, so every badge, label, text and panel moves with the house.
+    if (this._webglOn) {
+      const p = orbitProject(this._orbitFor(c), x, y, z + this._overviewLift(c), c.width / c.height);
+      return p
+        ? { p: { x: p.x, y: p.y }, d: { w: 1, h: 1 } }
+        : { p: { x: -1e4, y: -1e4 }, d: { w: 1, h: 1 } };
+    }
     const f = this._frame(c, rot);
     const r = rotatePlanPoint(x, y, c.width, c.height, rot);
     // In the floors overview every overlay mark belongs to the active floor,
@@ -1978,7 +2020,256 @@ export class FloorplanCard extends LitElement {
     c: FloorplanCardConfig,
     rot: number
   ): { x: number; y: number } {
+    if (this._webglOn)
+      return orbitDirection(this._orbitFor(c), c.width / 2, c.height / 2, 0, n.x, n.y, c.width / c.height);
     return projectPlanDirection(n.x, n.y, this._frame(c, rot));
+  }
+
+  /** `renderer: "webgl"`, the 3D view on screen, WebGL2 present, and not line art. */
+  private get _webglOn(): boolean {
+    if (this._config?.renderer !== "webgl" || this._webglUnavailable) return false;
+    if (!this._viewIs3d) return false;
+    return normalizeAppearance(this._displayConfig().appearance) !== "line-art";
+  }
+
+  /** The orbit camera, fitted to this plan the first time it is asked for. */
+  private _orbitFor(c: FloorplanCardConfig): OrbitState {
+    this._orbit ??= orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight));
+    return this._orbit;
+  }
+
+  /**
+   * The scene the WebGL layer draws: room slabs, walls and furniture, from the
+   * same floor the SVG draws. Openings, roofs and the floor image are not in
+   * it yet — see `docs/webgl-3d.md` for what the view does and does not show.
+   */
+  private _webglSceneFor(c: FloorplanCardConfig, active: Floor, renderHass: RenderHass | undefined): WebglScene {
+    const prisms: WebglPrism[] = [];
+    const wallHeight = normalizeWallHeight(c.wallHeight);
+    for (const a of active.areas ?? []) {
+      if (!a.points || a.points.length < 3) continue;
+      const tone = areaColor(a, a.entity ? renderHass?.states[a.entity]?.state : undefined) ??
+        cssColorOr(a.color, "#e9e9e9");
+      prisms.push({ corners: a.points.map((p) => [p.x, p.y] as [number, number]), z0: -2, z1: 0, color: tone });
+    }
+    for (const w of active.walls) {
+      if (w.divider) continue;
+      const h = wallStandingHeight(w, wallHeight);
+      if (!(h > 0)) continue;
+      const thickness = Math.min(10, Math.max(1, w.thickness ?? WALL_THICKNESS));
+      prisms.push(segmentPrism(w.x1, w.y1, w.x2, w.y2, thickness, 0, h, SKIN_WALL));
+    }
+    const catalog = symbolCatalog(c.symbols);
+    for (const f of active.furniture) {
+      if (!isFurnitureVisible(f, this.hass)) continue;
+      const tone = furnitureColor(f, f.entity ? renderHass?.states[f.entity]?.state : undefined) ??
+        cssColorOr(f.color, FURNITURE_COLOR);
+      const model = catalog[f.type]?.model3d;
+      if (!model) {
+        prisms.push(boxPrism(f.x, f.y, f.w, f.h, f.angle ?? 0, 0, Math.max(4, Math.min(f.w, f.h) * 0.4), tone));
+        continue;
+      }
+      const bounds = furnitureModelBounds(f, model, catalog[f.type]?.elevation);
+      const s = Math.min(f.w / model.size.width, f.h / model.size.depth) || 1;
+      const rad = ((f.angle ?? 0) * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const ox = f.x - (model.size.width * s) / 2;
+      const oy = f.y - (model.size.depth * s) / 2;
+      for (const part of model.parts) {
+        const corners = part.base.map(([px, py]) => {
+          const lx = ox + px * s - f.x;
+          const ly = oy + py * s - f.y;
+          return [f.x + lx * cos - ly * sin, f.y + lx * sin + ly * cos] as [number, number];
+        });
+        prisms.push({
+          corners,
+          z0: bounds.bottom + part.z0 * s,
+          z1: bounds.bottom + part.z1 * s,
+          color: tone,
+          ...(part.glass ? { glass: true } : {}),
+        });
+      }
+    }
+    return { prisms, background: cssColorOr(c.background, SKIN_PAPER) };
+  }
+
+  /** Keep the WebGL layer in step with the camera and the scene of this render. */
+  private _syncWebglLayer(): void {
+    const canvas = this.renderRoot.querySelector<HTMLCanvasElement>("canvas.webgl-3d");
+    if (!canvas || !this._webglOn || !this._webglScene) {
+      this._dropWebgl();
+      return;
+    }
+    const host = canvas.parentElement as HTMLElement | null;
+    const pxW = host?.clientWidth ?? 0;
+    const pxH = host?.clientHeight ?? 0;
+    if (!(pxW > 0 && pxH > 0)) return;
+    const viewport = { pxW, pxH, dpr: typeof window === "undefined" ? 1 : window.devicePixelRatio || 1 };
+    const orbit = this._orbitFor(this._displayConfig());
+    if (this._webgl) {
+      const sig = `${this._webglScene.prisms.length}|${this._webglScene.prisms.map((p) => p.color).join(",")}`;
+      if (sig !== this._webglSig) {
+        this._webglSig = sig;
+        this._webgl.setScene(this._webglScene);
+      }
+      this._webgl.setCamera(orbit, viewport);
+      return;
+    }
+    if (this._webglMounting) return;
+    this._webglMounting = true;
+    void this._mountWebgl(canvas, this._webglScene, orbit, viewport);
+  }
+
+  /** Load the chunk and build the layer. A failure falls back to the SVG view. */
+  private async _mountWebgl(
+    canvas: HTMLCanvasElement,
+    scene: WebglScene,
+    orbit: OrbitState,
+    viewport: { pxW: number; pxH: number; dpr: number }
+  ): Promise<void> {
+    try {
+      if (!this._hasWebGL2()) {
+        this._webglUnavailable = true;
+        canvas.remove();
+        this.requestUpdate();
+        return;
+      }
+      const mod = await this._loadWebglLayer();
+      const live = this.renderRoot.querySelector<HTMLCanvasElement>("canvas.webgl-3d");
+      if (!live || live !== canvas || !this._webglOn) return;
+      this._webgl = mod.createWebglLayer(live, { scene, orbit, viewport });
+      this._webglSig = `${scene.prisms.length}|${scene.prisms.map((p) => p.color).join(",")}`;
+    } catch (err) {
+      // No chunk, no context, or a scene the layer rejected: the SVG view is
+      // already drawn underneath, so nothing is missing from the picture.
+      this._webglUnavailable = true;
+      console.debug("[home-plan] WebGL 3D unavailable:", err);
+      canvas.remove();
+      this.requestUpdate();
+    } finally {
+      this._webglMounting = false;
+    }
+  }
+
+  /** The chunk, by URL rather than by specifier: three.js must not be inlined. */
+  private _loadWebglLayer(): Promise<typeof import("./webgl3d")> {
+    const url = `${import.meta.url.replace(/[^/]*$/, "")}home-plan-webgl.js`;
+    return import(/* @vite-ignore */ url) as Promise<typeof import("./webgl3d")>;
+  }
+
+  /** Release the GPU side; the canvas is Lit's and goes with its template. */
+  private _dropWebgl(): void {
+    this._webgl?.dispose();
+    this._webgl = undefined;
+    this._webglSig = "";
+  }
+
+  /** A drag turns the house (both angles); the right button or two fingers move it. */
+  private readonly _onOrbitDown = (ev: PointerEvent): void => {
+    if (ev.pointerType === "mouse" && ev.button !== 0 && ev.button !== 2) return;
+    if (ev.pointerType === "touch") {
+      this._orbitPts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (this._orbitPts.size === 2) {
+        const [a, b] = [...this._orbitPts.values()];
+        const s = this._orbitFor(this._displayConfig());
+        this._orbitPinch = {
+          distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+          radius: s.radius,
+          mx: (a.x + b.x) / 2,
+          my: (a.y + b.y) / 2,
+        };
+        this._orbitDrag = undefined;
+        return;
+      }
+    }
+    if (!ev.isPrimary) return;
+    this._orbitDrag = {
+      id: ev.pointerId,
+      x: ev.clientX,
+      y: ev.clientY,
+      mode: ev.pointerType === "mouse" && ev.button === 2 ? "pan" : "rotate",
+      moved: false,
+    };
+    if (ev.pointerType === "mouse" && ev.button === 2) ev.preventDefault();
+  };
+
+  private readonly _onOrbitMove = (ev: PointerEvent): void => {
+    if (this._orbitPts.has(ev.pointerId)) this._orbitPts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    const c = this._displayConfig();
+    if (this._orbitPinch && this._orbitPts.size >= 2) {
+      const [a, b] = [...this._orbitPts.values()];
+      const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      const fit = orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight));
+      let next = orbitZoom({ ...this._orbitFor(c), radius: this._orbitPinch.radius }, this._orbitPinch.distance / distance, fit.radius);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      next = orbitPan(next, mx - this._orbitPinch.mx, my - this._orbitPinch.my, c.width, c.height);
+      this._orbitPinch.mx = mx;
+      this._orbitPinch.my = my;
+      this._orbit = next;
+      this._orbitFrame ??= requestAnimationFrame(() => {
+        this._orbitFrame = undefined;
+        this.requestUpdate();
+      });
+      return;
+    }
+    const d = this._orbitDrag;
+    if (!d || ev.pointerId !== d.id) return;
+    const dx = ev.clientX - d.x;
+    const dy = ev.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    d.moved = true;
+    d.x = ev.clientX;
+    d.y = ev.clientY;
+    const s = this._orbitFor(c);
+    this._orbit = d.mode === "pan" ? orbitPan(s, dx, dy, c.width, c.height) : orbitRotate(s, dx, dy);
+    this._orbitFrame ??= requestAnimationFrame(() => {
+      this._orbitFrame = undefined;
+      this.requestUpdate();
+    });
+  };
+
+  private readonly _onOrbitEnd = (ev: PointerEvent): void => {
+    this._orbitPts.delete(ev.pointerId);
+    if (this._orbitPts.size < 2) this._orbitPinch = undefined;
+    if (this._orbitDrag?.id === ev.pointerId) this._orbitDrag = undefined;
+  };
+
+  private readonly _onOrbitWheel = (ev: WheelEvent): void => {
+    const c = this._displayConfig();
+    const fit = orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight));
+    const s = this._orbitFor(c);
+    const next = orbitZoom(s, Math.exp(-ev.deltaY * 0.0015), fit.radius);
+    // At the limits the wheel is left to the dashboard, as in the SVG view.
+    if (next.radius === s.radius) return;
+    ev.preventDefault();
+    this._orbit = next;
+    this._orbitFrame ??= requestAnimationFrame(() => {
+      this._orbitFrame = undefined;
+      this.requestUpdate();
+    });
+  };
+
+  private readonly _onOrbitKey = (ev: KeyboardEvent): boolean => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      this._orbit = undefined;
+      this.requestUpdate();
+      return true;
+    }
+    const dir = ev.key === "+" || ev.key === "=" ? 1 : ev.key === "-" ? -1 : 0;
+    if (!dir || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+    ev.preventDefault();
+    this._orbitZoomStep(dir);
+    return true;
+  };
+
+  private _orbitZoomStep(dir: 1 | -1): void {
+    const c = this._displayConfig();
+    const fit = orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight));
+    this._orbit = orbitZoom(this._orbitFor(c), dir > 0 ? 1 / 1.4 : 1.4, fit.radius);
+    this.requestUpdate();
   }
 
   /** Both views read opening paint and travel through this replay-aware source. */
@@ -3501,7 +3792,11 @@ export class FloorplanCard extends LitElement {
     const targetRotation = (((baseRotation + this._rotation.target) % 360) + 360) % 360;
     const rot = baseRotation + this._rotation.value;
     const frame = this._frame(c, rot, active, renderHass);
-    const dims = projectedCanvasSize(frame);
+    // WebGL 3D (`renderer: "webgl"`): the canvas is the plan box itself, so
+    // the box keeps the plan's own ratio instead of the isometric canvas's.
+    const webgl = this._webglOn;
+    const dims = webgl ? { w: c.width, h: c.height } : projectedCanvasSize(frame);
+    this._webglScene = webgl ? this._webglSceneFor(c, active, renderHass) : undefined;
     const rotTransform = planRotationTransform(c.width, c.height, rot);
     // The isometric view (issue #261): one more transform outside the
     // rotation, and the walls and furniture stand up in a layer of their own
@@ -3755,8 +4050,11 @@ export class FloorplanCard extends LitElement {
     const navigates3d = c.navigation3d === true && iso;
     const navigates2d = c.navigation2d === true && !iso;
     const navigates = navigates3d || navigates2d;
-    const navigable = zoomControls || navigates;
-    const zoom = navigable && this._viewZoom ? this._viewZoom : roomZoom;
+    const navigable = zoomControls || navigates || webgl;
+    // The WebGL camera owns the view: a CSS transform on top of it would move
+    // the canvas and the overlay twice. Room zoom therefore does not apply
+    // there (see docs/webgl-3d.md).
+    const zoom = webgl ? IDENTITY_ZOOM : navigable && this._viewZoom ? this._viewZoom : roomZoom;
     this._shownZoom = zoom;
     const pannable = navigable && !isWholePlan(zoom);
     const freeKey = zoom === this._viewZoom ? `|${zoom.scale},${zoom.txPercent},${zoom.tyPercent}` : "";
@@ -3810,7 +4108,7 @@ export class FloorplanCard extends LitElement {
                size containment leaves 100cqh with nothing to resolve against
                and the plan collapses to nothing. -->
           <div
-            class="plan ${scale === "plan" ? "scale-plan" : ""} ${lineArt ? "line-art" : ""} ${this._rotation.running ? "rotating" : ""} ${pannable ? "pannable" : ""} ${navigates3d ? "nav3d" : ""} ${navigates2d ? "nav2d" : ""} ${this._panning ? "panning" : ""}"
+            class="plan ${scale === "plan" ? "scale-plan" : ""} ${lineArt ? "line-art" : ""} ${this._rotation.running ? "rotating" : ""} ${pannable ? "pannable" : ""} ${navigates3d ? "nav3d" : ""} ${navigates2d ? "nav2d" : ""} ${webgl ? "webgl" : ""} ${this._panning ? "panning" : ""}"
             tabindex=${focusRooms.length > 1 || navigable ? "0" : nothing}
             role=${focusRooms.length > 1 || navigable ? "group" : nothing}
             aria-label=${focusRooms.length > 1
@@ -3821,14 +4119,14 @@ export class FloorplanCard extends LitElement {
             : "Floor plan. Plus and minus zoom, drag or use two fingers to move around, Escape to see the whole plan."
           : nothing}
             @keydown=${focusRooms.length > 1 ? this._onPlanKey : navigable ? this._onZoomKey : nothing}
-            @pointerdown=${navigable ? this._onPanDown : nothing}
-            @pointermove=${navigable ? this._onPanMove : nothing}
-            @pointerup=${navigable ? this._onPanEnd : nothing}
-            @pointercancel=${navigable ? this._onPanEnd : nothing}
+            @pointerdown=${webgl ? this._onOrbitDown : navigable ? this._onPanDown : nothing}
+            @pointermove=${webgl ? this._onOrbitMove : navigable ? this._onPanMove : nothing}
+            @pointerup=${webgl ? this._onOrbitEnd : navigable ? this._onPanEnd : nothing}
+            @pointercancel=${webgl ? this._onOrbitEnd : navigable ? this._onPanEnd : nothing}
             @click=${navigable ? this._onPanClick : nothing}
             @dragstart=${navigable ? this._onPlanDragStart : nothing}
-            @contextmenu=${navigates ? this._onPlanContextMenu : nothing}
-            @wheel=${navigable ? this._onPlanWheel : nothing}
+            @contextmenu=${webgl || navigates ? this._onPlanContextMenu : nothing}
+            @wheel=${webgl ? this._onOrbitWheel : navigable ? this._onPlanWheel : nothing}
             @gesturestart=${navigates ? this._onGestureStart : nothing}
             @gesturechange=${navigates ? this._onGestureChange : nothing}
             @gestureend=${navigates ? this._onGestureEnd : nothing}
@@ -3863,6 +4161,11 @@ export class FloorplanCard extends LitElement {
             @transitionend=${this._onZoomSettled}
             style="transform: translate(${zoom.txPercent}%, ${zoom.tyPercent}%) scale(${zoom.scale});"
           >
+          <!-- WebGL 3D: the canvas the layer draws into. It covers the plan
+               box and takes no pointer events, so every badge, label and
+               device above it keeps its own taps; the gestures live on the
+               plan element itself. -->
+          ${webgl ? html`<canvas class="webgl-3d" aria-hidden="true"></canvas>` : nothing}
           <!-- Keyed on the skin (issue #122). A skin changes custom properties on
                an ancestor, and Chromium does not repaint an SVG element whose
                colour comes from a var() inside a presentation attribute or an
@@ -4220,7 +4523,7 @@ export class FloorplanCard extends LitElement {
                 <button
                   title="Zoom out a step"
                   aria-label="Zoom out a step"
-                  ?disabled=${isWholePlan(zoom)}
+                  ?disabled=${webgl ? false : isWholePlan(zoom)}
                   @click=${() => this._zoomStep(-1)}
                 >
                   <ha-icon icon="mdi:minus"></ha-icon>
@@ -4635,6 +4938,27 @@ export class FloorplanCard extends LitElement {
     }
     .plan.nav3d.panning,
     .plan.nav2d.panning { cursor: grabbing; }
+    /* WebGL 3D (renderer: "webgl"). The canvas draws the house; the SVG is
+       still built (the editor and the fallback share it) but hidden, and the
+       CSS transform is off because the camera owns the view. The whole
+       gesture belongs to the card here: a 3D viewer that leaves the vertical
+       swipe to the page cannot be tilted. */
+    .plan.webgl {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    .plan.webgl.panning { cursor: grabbing; }
+    .plan.webgl svg { display: none; }
+    .plan.webgl .plan-zoom { transform: none !important; transition: none; }
+    .webgl-3d {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
     /* Hero props (P1). The canvas covers the plan box inside .plan-zoom, so it
        inherits the pan, the zoom and the viewer's turn from the transform the
        card already writes; pointer-events none keeps every tap, hold and

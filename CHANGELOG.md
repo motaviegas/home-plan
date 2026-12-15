@@ -3,6 +3,17 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.9
+
+### WebGL 3D view
+
+- New `renderer: "webgl"`: the 3D view drawn with three.js and a real orbit
+  camera. Drag turns and tilts the house, right-drag or two fingers move it,
+  wheel or pinch zooms, and the badges and labels follow the camera.
+- It draws room slabs, walls and furniture. Openings, roofs, the floor image and
+  daylight are not drawn yet; room zoom does not apply. The SVG view stays the
+  default and the fallback.
+
 ## 0.0.8
 
 ### Navigation in both views

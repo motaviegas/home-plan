@@ -3814,6 +3814,7 @@ export class FloorplanCardEditor extends LitElement {
       "View",
       [
         "view",
+        "renderer",
         "appearance",
         "showViewControls",
         "showExport",
