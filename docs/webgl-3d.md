@@ -21,7 +21,7 @@ view by itself.
 | Drag (left button, or one finger) | Turns the house: across turns it, up and down tilts it |
 | Right-drag, or two fingers moving together | Moves the picture |
 | Wheel, or two fingers spreading | Zooms |
-| `+` / `−` | Zoom in steps |
+| `+` / `−` | Zoom in steps (in the view controls row when shown, otherwise on the plan) |
 | `Escape` | Back to the fitted view |
 | Tap | A device toggles. A room does not open: the SVG that carries the room hit targets is not drawn in this view |
 

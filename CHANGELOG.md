@@ -3,6 +3,18 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.13
+
+### One top block: title, floor buttons and zoom controls
+
+- The title row now sits directly under the dashboard tabs. The compact title
+  (`compactHeader: true`) joins it as a chip on the left, with the floor buttons
+  on the right. Empty gaps between the title row, the view controls and the plan
+  are removed.
+- The zoom `+` and `−` buttons move into the `view-controls` row when that row
+  is shown, instead of floating over the drawing. Without view controls they
+  keep their corner on the plan.
+
 ## 0.0.12
 
 ### Floor buttons stay visible over a zoomed room

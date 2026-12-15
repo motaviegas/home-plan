@@ -8,6 +8,7 @@ interface ViewControls {
   rotation: number;
   canReset: boolean;
   exportEnabled: boolean;
+  zoom?: { inDisabled: boolean; outDisabled: boolean; step: (direction: -1 | 1) => void };
   setView: (view: "2d" | "3d") => void;
   setAppearance: (appearance: PlanAppearance) => void;
   rotate: (step: -90 | 90) => void;
@@ -21,6 +22,8 @@ const turn = (mirror = false) => svg`<svg viewBox="0 0 24 24" aria-hidden="true"
   </g></svg>`;
 const reset = svg`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10 12 3l8 7v10h-6v-6h-4v6H4Z" /></svg>`;
 const download = svg`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>`;
+const plus = svg`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>`;
+const minus = svg`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>`;
 
 export function renderViewControls(p: ViewControls): TemplateResult {
   return html`<nav class="view-controls" aria-label="Floorplan display">
@@ -39,6 +42,12 @@ export function renderViewControls(p: ViewControls): TemplateResult {
       </div>
     </div>
     <div class="view-actions">
+      ${p.zoom ? html`<div class="view-zoom" role="group" aria-label="Zoom">
+        <button type="button" aria-label="Zoom in" title="Zoom in"
+          ?disabled=${p.zoom.inDisabled} @click=${() => p.zoom!.step(1)}>${plus}</button>
+        <button type="button" aria-label="Zoom out a step" title="Zoom out a step"
+          ?disabled=${p.zoom.outDisabled} @click=${() => p.zoom!.step(-1)}>${minus}</button>
+      </div>` : ""}
       <div class="view-rotation" role="group" aria-label="Rotate view">
         <button type="button" aria-label="Rotate left" title="Rotate left 90°"
           @click=${() => p.rotate(-90)}>${turn()}</button>
@@ -67,8 +76,7 @@ export const viewControlStyles = css`
     align-items: center;
     justify-content: space-between;
     gap: 8px 20px;
-    padding: 8px 12px;
-    border-top: 1px solid var(--divider-color, #e2e7ea);
+    padding: 0 8px 4px;
     color: var(--primary-text-color, #26343d);
   }
   .view-choices, .view-actions { display: flex; align-items: center; gap: 8px; }
@@ -119,7 +127,7 @@ export const viewControlStyles = css`
     outline-offset: 2px;
   }
   .view-controls button:disabled { opacity: .35; cursor: default; }
-  .view-rotation { display: flex; align-items: center; }
+  .view-zoom, .view-rotation { display: flex; align-items: center; }
   .view-rotation output { width: 38px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
   .view-actions button { padding: 8px; }
   .view-controls svg {

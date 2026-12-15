@@ -55,6 +55,42 @@ describe("card layout", () => {
     expect(root.querySelector(".plan .floor-switcher")).toBeNull();
   });
 
+  it("puts a compact title and the floor buttons in the row glued below the controls", async () => {
+    const { root } = await mount({ compactHeader: true });
+    const top = root.querySelector(".card-top")!.getBoundingClientRect();
+    const title = root.querySelector(".card-top .plan-title")!.getBoundingClientRect();
+    const switcher = root.querySelector(".card-top .floor-switcher")!.getBoundingClientRect();
+    const controls = root.querySelector(".view-controls")!.getBoundingClientRect();
+    const stage = root.querySelector(".stage")!.getBoundingClientRect();
+
+    expect(root.querySelector(".card-top .plan-title")!.textContent).toBe("Machado Santos");
+    expect(root.querySelector(".plan .plan-title")).toBeNull();
+    expect(Math.abs((title.top + title.bottom) / 2 - (switcher.top + switcher.bottom) / 2)).toBeLessThanOrEqual(2);
+    expect(switcher.left).toBeGreaterThanOrEqual(title.right - 1);
+    // Title row and controls are attached, with no gap between them or above the plan.
+    expect(Math.abs(controls.top - top.bottom)).toBeLessThanOrEqual(1);
+    expect(Math.abs(stage.top - controls.bottom)).toBeLessThanOrEqual(1);
+    expect(getComputedStyle(root.querySelector(".card-shell")!).rowGap).toBe("0px");
+  });
+
+  it("puts the zoom buttons in the view-controls row instead of over the plan", async () => {
+    const { root } = await mount({ zoomControls: true });
+    const controls = root.querySelector(".view-controls")!;
+    const zoomIn = controls.querySelector<HTMLButtonElement>('button[aria-label="Zoom in"]')!;
+    const zoomOut = controls.querySelector<HTMLButtonElement>('button[aria-label="Zoom out a step"]')!;
+    const box = controls.getBoundingClientRect();
+
+    expect(zoomIn).not.toBeNull();
+    expect(zoomOut).not.toBeNull();
+    for (const button of [zoomIn, zoomOut]) {
+      const r = button.getBoundingClientRect();
+      expect(r.left).toBeGreaterThanOrEqual(box.left - 1);
+      expect(r.right).toBeLessThanOrEqual(box.right + 1);
+      expect(r.bottom).toBeLessThanOrEqual(box.bottom + 1);
+    }
+    expect(root.querySelector(".plan .zoom-steps")).toBeNull();
+  });
+
   it("never grows past its height limit and keeps the drawing inside the card", async () => {
     const { card, root } = await mount({ title: undefined, width: 1000, height: 1480 });
     card.style.setProperty("--fp-card-max-height", "300px");

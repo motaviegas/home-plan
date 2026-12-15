@@ -623,14 +623,13 @@ title: Ground floor
 compactHeader: true
 ```
 
-- The **title** becomes a small chip in the plan's top-left corner instead of sitting
-  in the card's own title row. That saves the title's height above the drawing.
+- The **title** becomes a small chip on the left of the title row instead of a full
+  heading. The row stays directly below the dashboard tabs and uses less height.
 - The **floor buttons** stay in the title row, on the right (or on the plan when placed
   with `x`/`y`).
+- The **view controls**, when shown, sit directly below this row and above the plan.
 
-Off by default, because the title then sits over the drawing — the right trade only when
-there is room for it, which is the author's call. Set it in the editor under
-**Project → Compact header**.
+Off by default. Set it in the editor under **Project → Compact header**.
 
 ## Rotation that follows the screen
 
@@ -685,6 +684,9 @@ to give viewers these controls directly on the card:
 - **Normal / Line art** changes the drawing style.
 - **Rotate left / right** turns through the four viewing directions in 90° steps.
   In 3D the house moves smoothly around its centre; in 2D it switches immediately.
+- **Zoom in / Zoom out** step the plan (or the WebGL camera) when the card supports
+  zoom or navigation. Without view controls these two buttons keep their corner on
+  the plan.
 - **Reset view** returns to the saved view, appearance and rotation and zooms out.
 
 ![Live line art with view controls and simulated devices](img/line-art-live-desktop.png)

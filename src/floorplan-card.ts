@@ -4159,7 +4159,7 @@ export class FloorplanCard extends LitElement {
     const switcherShown = floors.length > 1 || floors.some((f) => floorSummaryShown(f, c.floorSummary));
     const placedSwitcher = !!floorSwitcherAnchor(c);
     const headerSwitcher = switcherShown && !placedSwitcher;
-    const showTitleRow = (!compact && !!c.title) || headerSwitcher;
+    const showTitleRow = !!c.title || headerSwitcher;
     return html`
       <!-- The skin (issue #122) rides on the card rather than on .plan, so the
            floor switcher and the card's own background follow it too — a Tron
@@ -4190,15 +4190,22 @@ export class FloorplanCard extends LitElement {
           <div class="card-content">
           ${showTitleRow ? html`
             <div class="card-top">
-              ${!compact && c.title
-        ? html`<h1 class="card-title" title=${c.title}>${c.title}</h1>`
-        : nothing}
+              ${compactTitle
+        ? html`<div class="plan-title" title=${c.title}>${c.title}</div>`
+        : c.title
+          ? html`<h1 class="card-title" title=${c.title}>${c.title}</h1>`
+          : nothing}
               ${headerSwitcher ? this._renderFloorSwitcher(floors, active, c, rot, renderHass, "header") : nothing}
             </div>` : nothing}
           ${c.showViewControls ? renderViewControls({
           view: iso ? "3d" : "2d", appearance: normalizeAppearance(c.appearance), rotation: targetRotation,
           canReset: !!(this._viewOverride || this._appearanceOverride || this._rotation.target || this._rotation.running || this._zoomedAreaId || this._viewZoom),
           exportEnabled: !!c.showExport,
+          zoom: navigable ? {
+            inDisabled: zoom.scale >= MAX_PLAN_ZOOM,
+            outDisabled: webgl ? false : isWholePlan(zoom),
+            step: (direction) => this._zoomStep(direction),
+          } : undefined,
           setView: (view) => { this._rotation.finish(); this._viewOverride = view === (normalizeProjection(this._config!.view ?? this._config!.projection) === "iso" ? "3d" : "2d") ? undefined : view; },
           setAppearance: (appearance) => { this._appearanceOverride = appearance === normalizeAppearance(this._config!.appearance) ? undefined : appearance; },
           rotate: (step) => this._rotation.turn(step, iso && this.isConnected && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches),
@@ -4209,9 +4216,7 @@ export class FloorplanCard extends LitElement {
             @click=${() => downloadLineArtSvg(c, active, targetRotation, effHass)}>Export SVG</button>
         </div>` : nothing}
           <div
-            class="stage press-${pressEffectOf(c)} offline-${offlineStyleOf(c)} ${compactTitle
-        ? "compact-title"
-        : ""} ${webgl ? "webgl-stage" : ""}"
+            class="stage press-${pressEffectOf(c)} offline-${offlineStyleOf(c)} ${webgl ? "webgl-stage" : ""}"
             style="--fp-stage-ratio: ${dims.w} / ${dims.h};"
           >
           <!-- The plan box: exactly the canvas ratio, fitted inside whatever
@@ -4631,7 +4636,7 @@ export class FloorplanCard extends LitElement {
                 <ha-icon icon="mdi:magnify-minus-outline"></ha-icon>
               </button>`
         : nothing}
-          ${navigable
+          ${navigable && !c.showViewControls
         ? html`<div class="zoom-steps" role="group" aria-label="Zoom" @keydown=${this._onZoomKey}>
                 <button
                   title="Zoom in"
@@ -4665,7 +4670,6 @@ export class FloorplanCard extends LitElement {
                 </button>
               </div>`
         : nothing}
-          ${compactTitle ? html`<div class="plan-title">${c.title}</div>` : nothing}
           <!-- A switcher the author placed on the plan (issue #281) stays on
                the plan, over the drawing and out of the room zoom's way. The
                unplaced one lives in the title row instead. -->
@@ -4792,7 +4796,7 @@ export class FloorplanCard extends LitElement {
     .card-shell {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 0;
       /* In fixed-height dashboards (e.g. Sections rows), replay controls can
          extend past the visible card area. Keep content reachable by letting
          this inner shell scroll inside the card instead of clipping. */
@@ -4829,7 +4833,7 @@ export class FloorplanCard extends LitElement {
       gap: 8px 12px;
       flex: 0 0 auto;
       min-width: 0;
-      padding: 12px 16px 0;
+      padding: 2px 8px 0;
     }
     .card-title {
       flex: 1 1 auto;
@@ -4844,7 +4848,7 @@ export class FloorplanCard extends LitElement {
       color: var(--ha-card-header-color, var(--primary-text-color));
     }
     @container fp-card (max-width: 449px) {
-      .card-top { padding: 8px 10px 0; gap: 8px; }
+      .card-top { padding: 2px 6px 0; gap: 8px; }
       .card-title { font-size: var(--ha-card-header-font-size, 20px); }
     }
     .stage {
@@ -5012,18 +5016,16 @@ export class FloorplanCard extends LitElement {
       outline: 2px solid var(--primary-color, #03a9f4);
       outline-offset: 2px;
     }
-    /* The title, drawn inside the plan (issue #152). Styled as a chip rather
-       than as a heading: it is sitting *on* the drawing, and 24px of bare text
-       over a wall reads as part of the plan. Same tokens as the floor buttons
-       beside it, so a skin carries both. */
+    /* The compact title, in the title row left of the floor buttons. Styled
+       as a chip so a free-standing card keeps the same look it had over the
+       drawing. Same tokens as the floor buttons beside it, so a skin carries
+       both. */
     .plan-title {
-      position: absolute;
-      top: 8px;
-      left: 8px;
-      z-index: 1;
-      /* Stops short of the floor row's own edge, so a long title ellipsises
+      flex: 0 1 auto;
+      min-width: 0;
+      /* Leaves room for the floor row on the right, so a long title ellipsises
          rather than running under the buttons. */
-      max-width: 40%;
+      max-width: 45%;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -5206,12 +5208,6 @@ export class FloorplanCard extends LitElement {
       padding: 4px;
       line-height: 0;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-    }
-    /* The compact title has that corner. The zoom-out button is the transient
-       one — it exists only while a room is zoomed — so it is the one that
-       moves, dropping below the chip rather than landing on top of it. */
-    .stage.compact-title .zoom-out {
-      top: 38px;
     }
     .area-tap-target {
       cursor: pointer;
