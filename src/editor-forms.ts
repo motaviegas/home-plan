@@ -3380,6 +3380,13 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         selector: { boolean: {} },
       },
       {
+        name: "navigation3d",
+        label: "Navigate the 3D view",
+        helper:
+          "Two fingers pinch the 3D plan, the mouse wheel zooms it about the cursor with no key to hold, and a drag with either mouse button moves it (the right one opens no menu). It adds the +/− buttons, the picture stops at its own edge rather than leaving an empty band, and a swipe up or down still scrolls the page. Nothing happens in the 2D view",
+        selector: { boolean: {} },
+      },
+      {
         name: "offlineStyle",
         label: "Offline devices",
         helper: "How a device is drawn when its entity is unavailable or missing",
@@ -3424,6 +3431,7 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
       roomFocusInterval: (normalizeRoomFocus(c.roomFocus)?.intervalMs ?? 0) / 1000,
       roomFocusRooms: (normalizeRoomFocus(c.roomFocus)?.rooms ?? []).join(", "),
       zoomControls: c.zoomControls === true,
+      navigation3d: c.navigation3d === true,
       offlineStyle: offlineStyleOf(c),
     },
     toPatch: (p) => {
@@ -3460,6 +3468,8 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
       if ("overview" in out && !out.overview) out = { ...out, overview: undefined };
       if ("zoomControls" in out && !out.zoomControls)
         out = { ...out, zoomControls: undefined };
+      if ("navigation3d" in out && !out.navigation3d)
+        out = { ...out, navigation3d: undefined };
       if ("offlineStyle" in out && out.offlineStyle === DEFAULT_OFFLINE_STYLE)
         out = { ...out, offlineStyle: undefined };
       // Same again for the zoomed overlay: 1 means "no different while zoomed",

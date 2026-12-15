@@ -3,6 +3,16 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.6
+
+### 3D navigation
+
+- Pinch, wheel zoom about the cursor, drag to pan, and +/− buttons in the 3D view (`navigation3d`).
+
+### WebGL hero layer
+
+- Optional WebGL hero layer for 3D views (`heroes: true`), loaded as a separate chunk.
+
 ## 0.0.4
 
 ### Floors overview

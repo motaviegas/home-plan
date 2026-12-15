@@ -75,6 +75,13 @@ export interface SymbolDef {
   parts: SymbolPart[];
   model3d?: SymbolModel;
   /**
+   * Draw this piece as a prepared mesh in the WebGL hero layer, when the card
+   * has `heroes: true` (P1). `model` names a GLB this card ships; `model3d`
+   * above stays required, because it is the fallback whenever the layer is off,
+   * unsupported, still loading, or has rejected the model.
+   */
+  hero?: { model: string };
+  /**
    * A piece that grows and shrinks with a cover's position (issue #196) — an
    * awning reaching out from the wall, a curtain drawn across a window. The
    * piece's `w × h` is its fully extended size; `axis` is the side that moves,
@@ -389,6 +396,7 @@ export function normalizeSymbol(
   const vb = nums(r.viewBox, 4);
 
   const model3d = normalizeModel(r.model3d);
+  const hero = heroOf(r.hero);
   return {
     id,
     name: typeof r.name === "string" && r.name.trim() ? r.name.trim().slice(0, 60) : id,
@@ -405,9 +413,21 @@ export function normalizeSymbol(
     footprint: r.footprint === "ellipse" ? "ellipse" : "rect",
     parts,
     ...(model3d ? { model3d } : {}),
+    ...(hero ? { hero } : {}),
     ...(extendOf(r.extend) ? { extend: extendOf(r.extend) } : {}),
     ...(elevationOf(r.elevation, !!model3d) ? { elevation: elevationOf(r.elevation, !!model3d) } : {}),
   };
+}
+
+/**
+ * A `hero` block, or nothing. The model id is letters, digits, "-" and "_"
+ * only: it is a key in a fixed list, and a rejected one leaves the symbol
+ * drawing its `model3d` instead of asking for a file that does not exist.
+ */
+function heroOf(raw: unknown): { model: string } | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const model = (raw as Record<string, unknown>).model;
+  return typeof model === "string" && /^[a-z0-9_-]{1,40}$/i.test(model) ? { model } : undefined;
 }
 
 /** `extend`, or nothing when it is not a usable one — never half of one. */

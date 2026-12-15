@@ -1,10 +1,10 @@
 {
   "name": "home-plan-card",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "Interactive floorplan card for Home Assistant with a visual editor for walls, doors, windows, furniture, text and device/light controls",
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.hero.config.ts",
     "watch": "vite build --watch",
     "dev": "vite build --watch",
     "ha": "npm run build && node docker/prepare.mjs && docker compose -f docker/docker-compose.yml up",
@@ -14,7 +14,8 @@
     "ha:logs": "docker compose -f docker/docker-compose.yml logs -f homeassistant",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json",
     "test": "vitest run",
-    "test:browser": "vitest run --config vitest.browser.config.ts"
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "prepare:hero": "node tools/prepare-hero.mjs"
   },
   "keywords": [
     "home-assistant",
@@ -35,10 +36,16 @@
   },
   "dependencies": {
     "custom-card-helpers": "^1.9.0",
-    "lit": "^3.1.0"
+    "lit": "^3.1.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.2.1",
+    "@gltf-transform/extensions": "^4.2.1",
+    "@gltf-transform/functions": "^4.2.1",
     "@types/node": "^24.13.3",
+    "meshoptimizer": "^0.24.0",
+    "@types/three": "^0.187.0",
     "@vitest/browser": "2.1.9",
     "js-yaml": "^5.3.0",
     "jsdom": "^26.1.0",

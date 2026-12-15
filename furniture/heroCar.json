@@ -1,0 +1,29 @@
+{
+  "id": "heroCar",
+  "name": "car (hero)",
+  "category": "other",
+  "keywords": ["car", "garage", "vehicle", "tesla", "hero"],
+  "size": { "w": 200, "h": 90 },
+  "parts": [
+    { "rect": [0, 0, 100, 100], "rx": 24 },
+    { "line": [22, 32, 78, 32] },
+    { "line": [30, 32, 38, 62] },
+    { "line": [62, 32, 70, 62] },
+    { "circle": [26, 86, 9] },
+    { "circle": [74, 86, 9] }
+  ],
+  "model3d": {
+    "version": 1,
+    "units": "cm",
+    "size": { "width": 200, "depth": 90, "height": 110 },
+    "parts": [
+      { "box": [200, 90, 48], "position": [0, 0, 18] },
+      { "box": [110, 78, 40], "position": [45, 6, 66] },
+      { "box": [30, 6, 30], "position": [20, 0, 0] },
+      { "box": [30, 6, 30], "position": [150, 0, 0] },
+      { "box": [30, 6, 30], "position": [20, 84, 0] },
+      { "box": [30, 6, 30], "position": [150, 84, 0] }
+    ]
+  },
+  "hero": { "model": "hero-test" }
+}

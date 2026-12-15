@@ -1312,7 +1312,8 @@ export type FurnitureType =
   | "quarterTub"
   | "cornerShowerCurved"
   | "awning"
-  | "curtain";
+  | "curtain"
+  | "heroCar";
 
 /**
  * Which end of an L-shaped sectional the chaise sits on, facing the sofa from
@@ -2435,6 +2436,17 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
   /** Furniture section height in canvas units; defaults to 180 when enabled. */
   furnitureSectionHeight?: number;
   /**
+   * Draw prepared meshes with WebGL, over the plan and only in the 3D view
+   * (P1). The layer is a separate chunk, fetched on the first render that needs
+   * it; with this off nothing is fetched and nothing is drawn.
+   *
+   * A symbol opts in with its own `hero` block. Without WebGL, while the chunk
+   * loads, or if the model is rejected, that symbol draws its `model3d` exactly
+   * as it does today — the layer is an upgrade, never the only way to see a
+   * piece. See `docs/hero-props.md`.
+   */
+  heroes?: boolean;
+  /**
    * Built-in skin id (issue #122), e.g. `odnetnin`, `pastel`, `tron`. Restyles
    * the whole plan at once — paper, walls, badges, accents — by supplying the
    * fallbacks every element already reads.
@@ -2524,6 +2536,25 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
    * existing card neither grows buttons nor starts claiming touch gestures.
    */
   zoomControls?: boolean;
+  /**
+   * Navigation in the 3D view (3D navigation). `true` adds the same +/−
+   * buttons as `zoomControls`, lets two fingers pinch, lets the plain mouse
+   * wheel zoom about the cursor with no key to hold, and lets a drag with either
+   * mouse button move the picture — the right one opens no menu there. Off by
+   * default, and it does nothing in the 2D view: a plan that reads at 1x keeps
+   * the dashboard's scroll and its one-finger swipe.
+   *
+   * It claims `touch-action: pan-y`, not `none`: a browser decides what a touch
+   * gesture means when the finger lands, so the plan has to claim something up
+   * front — but only the sideways part. A swipe up or down on the plan still
+   * scrolls the dashboard, and two fingers still reach the card.
+   *
+   * The move is clamped exactly like the zoomed plan's, so the picture never
+   * comes out of the frame and leaves a band of empty card. At 1x that limit is
+   * zero, because the whole plan already fills the frame; there is room to drag
+   * as soon as the view is zoomed.
+   */
+  navigation3d?: boolean;
   /**
    * Under `overlayScale: plan`, size the overlay as though the displayed plan
    * were at least this wide (px). All overlay measures stop shrinking together.
