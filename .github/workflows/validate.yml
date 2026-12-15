@@ -21,9 +21,15 @@ jobs:
   validate-hacs:
     # Validates the head repo, not the diff — and a fork has no release asset
     # for it to find, so it can only ever fail there. `build` still runs.
+    #
+    # Not on a tag push either: HACS checks the latest release, and the tag
+    # arrives before `release.yml` has attached `home-plan-card.js`, so the
+    # job fails on a race rather than on the repository. The push to `main`
+    # that carries the same commit runs it, after the release exists.
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.ref_type != 'tag' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - name: HACS validation
