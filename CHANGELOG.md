@@ -3,6 +3,12 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.7
+
+### 3D navigation
+
+- Drag to turn the house in the 3D view, like a 3D viewer.
+
 ## 0.0.6
 
 ### 3D navigation
