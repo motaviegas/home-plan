@@ -44,6 +44,15 @@ one place this view differs from `navigation3d`, which keeps the page's scroll.
 - Room zoom: the camera owns the view, so tapping a room opens its panel but
   does not reframe it.
 
+## Size
+
+The 3D view fills the box the card gives it instead of keeping the canvas ratio.
+On a phone held upright it is tall, not a 16:9 strip; the camera steps back to fit
+the plan across the narrow box, and steps back in when the box is wide. The card
+never grows taller than the screen (`100dvh - 112px` by default; override it with
+the `--fp-card-max-height` CSS variable), so the title row, the view controls and
+the drawing fit on screen. The SVG views keep the plan's own ratio.
+
 ## Why it is fast
 
 An orbit frame moves the camera and nothing else. The card does not rebuild the

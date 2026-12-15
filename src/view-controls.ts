@@ -56,7 +56,8 @@ export function renderViewControls(p: ViewControls): TemplateResult {
 
 export const viewControlStyles = css`
   .view-controls {
-    /* A zoomed room may paint past the stage; controls remain above it. */
+    /* The controls sit in a row of their own under the card title, above the
+       drawing. A zoomed room may paint past the stage; controls remain above it. */
     position: relative;
     z-index: 2;
     background: var(--card-background-color, #fff);
@@ -65,8 +66,8 @@ export const viewControlStyles = css`
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 10px 20px;
-    padding: 12px;
+    gap: 8px 20px;
+    padding: 8px 12px;
     border-top: 1px solid var(--divider-color, #e2e7ea);
     color: var(--primary-text-color, #26343d);
   }

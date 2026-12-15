@@ -198,7 +198,7 @@ export function createWebglLayer(canvas: HTMLCanvasElement, options: WebglLayerO
     pixelOf(x: number, y: number, z = 0) {
       const v = new Vector3(x, -y, z).project(camera);
       if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) return null;
-      return { x: ((v.x + 1) / 2) * options.viewport.pxW, y: ((1 - v.y) / 2) * options.viewport.pxH };
+      return { x: ((v.x + 1) / 2) * box.pxW, y: ((1 - v.y) / 2) * box.pxH };
     },
     dispose() {
       drop(opaque);

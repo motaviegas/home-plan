@@ -3,6 +3,22 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.11
+
+### A card that fits the screen
+
+- The title and the floor buttons share one top row (title left, buttons right),
+  and the view controls move to their own row above the plan. Floor buttons no
+  longer cover the drawing. A switcher placed with `floorSwitcher.x`/`y` stays on
+  the plan where the author put it.
+- Buttons adapt to the screen: the title shortens on narrow cards, the floor
+  buttons wrap and the view controls keep their compact phone layout.
+- The card never grows taller than the viewport. Override the limit with
+  `--fp-card-max-height`.
+- WebGL 3D fills the box the card gives it instead of keeping the canvas ratio:
+  on a phone held upright it is tall, not 16:9. The camera and the HTML overlay
+  follow the measured box, including orientation changes.
+
 ## 0.0.10
 
 ### Faster WebGL orbit

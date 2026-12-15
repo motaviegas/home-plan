@@ -426,6 +426,10 @@ export class FloorplanCard extends LitElement {
   private _webglSig = "";
   private _webglSceneRef?: WebglScene;
   private _webglMounting = false;
+  /** The box aspect the WebGL view last measured, for the camera fit and overlay. */
+  private _webglAspect?: number;
+  private _webglResize?: ResizeObserver;
+  private _webglBox?: Element;
   /** This update only moves the camera: keep the scene and the SVG out of it. */
   private _orbitOnly = false;
   private _webglUnavailable = false;
@@ -1984,7 +1988,7 @@ export class FloorplanCard extends LitElement {
     // projection. The fractions are the same shape the percentages below
     // expect, so every badge, label, text and panel moves with the house.
     if (this._webglOn) {
-      const p = orbitProject(this._orbitFor(c), x, y, z + this._overviewLift(c), c.width / c.height);
+      const p = orbitProject(this._orbitFor(c), x, y, z + this._overviewLift(c), this._orbitAspect(c));
       return p
         ? { p: { x: p.x, y: p.y }, d: { w: 1, h: 1 } }
         : { p: { x: -1e4, y: -1e4 }, d: { w: 1, h: 1 } };
@@ -2024,7 +2028,7 @@ export class FloorplanCard extends LitElement {
     rot: number
   ): { x: number; y: number } {
     if (this._webglOn)
-      return orbitDirection(this._orbitFor(c), c.width / 2, c.height / 2, 0, n.x, n.y, c.width / c.height);
+      return orbitDirection(this._orbitFor(c), c.width / 2, c.height / 2, 0, n.x, n.y, this._orbitAspect(c));
     return projectPlanDirection(n.x, n.y, this._frame(c, rot));
   }
 
@@ -2035,9 +2039,20 @@ export class FloorplanCard extends LitElement {
     return normalizeAppearance(this._displayConfig().appearance) !== "line-art";
   }
 
+  /** The box aspect the WebGL view is drawn in; the canvas ratio until measured. */
+  private _orbitAspect(c: FloorplanCardConfig): number {
+    if (this._webglAspect && this._webglAspect > 0) return this._webglAspect;
+    return c.width > 0 && c.height > 0 ? c.width / c.height : 1;
+  }
+
+  /** The fitted camera for this plan in the box it is actually drawn in. */
+  private _orbitFitFor(c: FloorplanCardConfig): OrbitState {
+    return orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight), this._orbitAspect(c));
+  }
+
   /** The orbit camera, fitted to this plan the first time it is asked for. */
   private _orbitFor(c: FloorplanCardConfig): OrbitState {
-    this._orbit ??= orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight));
+    this._orbit ??= this._orbitFitFor(c);
     return this._orbit;
   }
 
@@ -2108,8 +2123,11 @@ export class FloorplanCard extends LitElement {
     const pxW = host?.clientWidth ?? 0;
     const pxH = host?.clientHeight ?? 0;
     if (!(pxW > 0 && pxH > 0)) return;
+    if (host) this._watchWebglBox(host);
+    const c = this._displayConfig();
+    this._adaptWebglAspect(c, pxW / pxH);
     const viewport = { pxW, pxH, dpr: typeof window === "undefined" ? 1 : window.devicePixelRatio || 1 };
-    const orbit = this._orbitFor(this._displayConfig());
+    const orbit = this._orbitFor(c);
     if (this._webgl) {
       // Only a scene this render actually rebuilt is worth comparing: an orbit
       // frame hands back the same object, and rebuilding the geometry for it
@@ -2128,6 +2146,55 @@ export class FloorplanCard extends LitElement {
     if (this._webglMounting) return;
     this._webglMounting = true;
     void this._mountWebgl(canvas, this._webglScene, orbit, viewport);
+  }
+
+  /**
+   * WebGL fills the box it is given, whose aspect changes with the card (and
+   * with the phone's orientation). The fitted camera and the overlay
+   * projection both depend on it, so a change scales the current zoom to the
+   * new fit and re-renders once for the overlay.
+   */
+  private _adaptWebglAspect(c: FloorplanCardConfig, aspect: number): boolean {
+    if (!(aspect > 0)) return false;
+    const old = this._webglAspect;
+    if (old !== undefined && Math.abs(aspect - old) < 1e-3) return false;
+    const wall = normalizeWallHeight(c.wallHeight);
+    const before = old ?? this._orbitAspect(c);
+    const prev = orbitFit(c.width, c.height, wall, before);
+    const next = orbitFit(c.width, c.height, wall, aspect);
+    this._webglAspect = aspect;
+    if (this._orbit && prev.radius > 0 && next.radius > 0) {
+      this._orbit = { ...this._orbit, radius: this._orbit.radius * (next.radius / prev.radius) };
+    }
+    const changed = Math.abs(aspect - before) >= 1e-3;
+    if (changed) {
+      this._orbitOnly = true;
+      queueMicrotask(() => this.requestUpdate());
+    }
+    return changed;
+  }
+
+  /** Watch the WebGL box so a resize keeps the camera and the overlay in step. */
+  private _watchWebglBox(host: HTMLElement): void {
+    if (typeof ResizeObserver === "undefined" || host === this._webglBox) return;
+    this._webglResize ??= new ResizeObserver(() => this._onWebglBoxResize());
+    this._webglResize.disconnect();
+    this._webglBox = host;
+    this._webglResize.observe(host);
+  }
+
+  private _onWebglBoxResize(): void {
+    const canvas = this.renderRoot.querySelector<HTMLCanvasElement>("canvas.webgl-3d");
+    const host = canvas?.parentElement as HTMLElement | null | undefined;
+    if (!canvas || !host || !this._webglOn || !this._webglScene) return;
+    const pxW = host.clientWidth;
+    const pxH = host.clientHeight;
+    if (!(pxW > 0 && pxH > 0)) return;
+    const c = this._displayConfig();
+    if (!this._adaptWebglAspect(c, pxW / pxH)) {
+      const viewport = { pxW, pxH, dpr: typeof window === "undefined" ? 1 : window.devicePixelRatio || 1 };
+      this._webgl?.setCamera(this._orbitFor(c), viewport);
+    }
   }
 
   /** Load the chunk and build the layer. A failure falls back to the SVG view. */
@@ -2174,6 +2241,8 @@ export class FloorplanCard extends LitElement {
     this._webgl = undefined;
     this._webglSceneRef = undefined;
     this._webglSig = "";
+    this._webglResize?.disconnect();
+    this._webglBox = undefined;
   }
 
   /** A drag turns the house (both angles); the right button or two fingers move it. */
@@ -2211,7 +2280,7 @@ export class FloorplanCard extends LitElement {
     if (this._orbitPinch && this._orbitPts.size >= 2) {
       const [a, b] = [...this._orbitPts.values()];
       const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-      const fit = orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight));
+      const fit = this._orbitFitFor(c);
       let next = orbitZoom({ ...this._orbitFor(c), radius: this._orbitPinch.radius }, this._orbitPinch.distance / distance, fit.radius);
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
@@ -2251,7 +2320,7 @@ export class FloorplanCard extends LitElement {
 
   private readonly _onOrbitWheel = (ev: WheelEvent): void => {
     const c = this._displayConfig();
-    const fit = orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight));
+    const fit = this._orbitFitFor(c);
     const s = this._orbitFor(c);
     const next = orbitZoom(s, Math.exp(-ev.deltaY * 0.0015), fit.radius);
     // At the limits the wheel is left to the dashboard, as in the SVG view.
@@ -2282,7 +2351,7 @@ export class FloorplanCard extends LitElement {
 
   private _orbitZoomStep(dir: 1 | -1): void {
     const c = this._displayConfig();
-    const fit = orbitFit(c.width, c.height, normalizeWallHeight(c.wallHeight));
+    const fit = this._orbitFitFor(c);
     this._orbit = orbitZoom(this._orbitFor(c), dir > 0 ? 1 / 1.4 : 1.4, fit.radius);
     this._orbitOnly = true;
     this.requestUpdate();
@@ -4085,6 +4154,12 @@ export class FloorplanCard extends LitElement {
     // and a compact card with no title has nothing to draw there.
     const compact = c.compactHeader === true;
     const compactTitle = compact && !!c.title;
+    // The title row: the card's own title on the left and the floor buttons on
+    // the right. A switcher the author placed on the plan (x/y) stays there.
+    const switcherShown = floors.length > 1 || floors.some((f) => floorSummaryShown(f, c.floorSummary));
+    const placedSwitcher = !!floorSwitcherAnchor(c);
+    const headerSwitcher = switcherShown && !placedSwitcher;
+    const showTitleRow = (!compact && !!c.title) || headerSwitcher;
     return html`
       <!-- The skin (issue #122) rides on the card rather than on .plan, so the
            floor switcher and the card's own background follow it too — a Tron
@@ -4092,11 +4167,11 @@ export class FloorplanCard extends LitElement {
            card draws with is declared on :host, so this only ever overrides. -->
       <!-- No skin style here: the palette comes from data-skin on the host, so
            a card-mod rule on this element still wins (issue #155). -->
-      <!-- The card header is a fixed ~76px whether the title is "U8" or a
-           sentence, and every part of it lives inside ha-card's shadow root
-           where no rule of ours reaches. compactHeader therefore does not
-           shrink it — it declines it, and draws the title inside the stage
-           instead, where it costs no layout height at all (issue #152). -->
+      <!-- The title row is ours: ha-card's header lives inside its shadow root,
+           so the floor buttons could never share its line. The card draws the
+           title on the left and the unplaced floor switcher on the right, then
+           its own controls row, then the drawing. compactHeader still moves
+           the title into the stage as a chip (issue #152). -->
       <!-- The palette (issue #265) rides here, above everything that could
            name one of its colours — the floor switcher and the card background
            as well as the plan. Inline rather than on :host like the skin
@@ -4105,18 +4180,39 @@ export class FloorplanCard extends LitElement {
            --fp-color-* names, so a card-mod rule on this element still owns
            every --fp-skin-* token exactly as issue #155 left it. -->
       <ha-card
-        .header=${compact ? nothing : (c.title ?? nothing)}
+        .header=${nothing}
         style=${paletteStyle(c.palette) || nothing}
         @pointerdown=${this._onCardActivity}
         @keydown=${this._onCardActivity}
       >
         <div class="card-shell ${this._replayController.isHistoryVisible() ? "replay-visible" : ""}">
           ${this._config.historyReplay?.enabled ? this._renderReplayPanel() : nothing}
+          <div class="card-content">
+          ${showTitleRow ? html`
+            <div class="card-top">
+              ${!compact && c.title
+        ? html`<h1 class="card-title" title=${c.title}>${c.title}</h1>`
+        : nothing}
+              ${headerSwitcher ? this._renderFloorSwitcher(floors, active, c, rot, renderHass, "header") : nothing}
+            </div>` : nothing}
+          ${c.showViewControls ? renderViewControls({
+          view: iso ? "3d" : "2d", appearance: normalizeAppearance(c.appearance), rotation: targetRotation,
+          canReset: !!(this._viewOverride || this._appearanceOverride || this._rotation.target || this._rotation.running || this._zoomedAreaId || this._viewZoom),
+          exportEnabled: !!c.showExport,
+          setView: (view) => { this._rotation.finish(); this._viewOverride = view === (normalizeProjection(this._config!.view ?? this._config!.projection) === "iso" ? "3d" : "2d") ? undefined : view; },
+          setAppearance: (appearance) => { this._appearanceOverride = appearance === normalizeAppearance(this._config!.appearance) ? undefined : appearance; },
+          rotate: (step) => this._rotation.turn(step, iso && this.isConnected && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches),
+          reset: () => this._resetView(),
+          download: () => downloadLineArtSvg(c, active, targetRotation, effHass),
+        }) : c.showExport ? html`<div class="export-bar">
+          <button type="button" title=${`Download line art of ${active.name} as SVG`}
+            @click=${() => downloadLineArtSvg(c, active, targetRotation, effHass)}>Export SVG</button>
+        </div>` : nothing}
           <div
             class="stage press-${pressEffectOf(c)} offline-${offlineStyleOf(c)} ${compactTitle
         ? "compact-title"
-        : ""}"
-            style="aspect-ratio: ${dims.w} / ${dims.h};"
+        : ""} ${webgl ? "webgl-stage" : ""}"
+            style="--fp-stage-ratio: ${dims.w} / ${dims.h};"
           >
           <!-- The plan box: exactly the canvas ratio, fitted inside whatever
                height the card was actually given, and centred there (closes
@@ -4151,8 +4247,9 @@ export class FloorplanCard extends LitElement {
             @gesturestart=${navigates ? this._onGestureStart : nothing}
             @gesturechange=${navigates ? this._onGestureChange : nothing}
             @gestureend=${navigates ? this._onGestureEnd : nothing}
-            style="aspect-ratio: ${dims.w} / ${dims.h};
-                   width: min(100%, calc(100cqh * ${dims.w} / ${dims.h}));
+            style="aspect-ratio: ${webgl ? "auto" : `${dims.w} / ${dims.h}`};
+                   width: ${webgl ? "100%" : `min(100%, calc(100cqh * ${dims.w} / ${dims.h}))`};
+                   height: ${webgl ? "100%" : "auto"};
                    --fp-plan-w: ${dims.w};
                    --fp-plan-h: ${dims.h};
                    --fp-wall-opacity: ${lineArt ? 1 : normalizeWallOpacity(c.wallOpacity)};
@@ -4569,33 +4666,15 @@ export class FloorplanCard extends LitElement {
               </div>`
         : nothing}
           ${compactTitle ? html`<div class="plan-title">${c.title}</div>` : nothing}
-          <!-- Outside the zoom wrapper on purpose, placed or not (issue #281).
-               The buttons are how you change floor, and zoom-to-room can scale
-               the plan well past the card: carried along, a switcher placed in
-               the hall would leave the viewport the moment you tapped a room at
-               the other end, and there would be no way to change floor until
-               you zoomed back out. A control you can lose is a worse failure
-               than one that overlaps the drawing for as long as a zoom lasts —
-               and the position is chosen against the view people spend their
-               time in, which is the unzoomed one. -->
-          ${floors.length > 1 || floors.some((f) => floorSummaryShown(f, c.floorSummary))
-        ? this._renderFloorSwitcher(floors, active, c, rot, renderHass)
+          <!-- A switcher the author placed on the plan (issue #281) stays on
+               the plan, over the drawing and out of the room zoom's way. The
+               unplaced one lives in the title row instead. -->
+          ${switcherShown && placedSwitcher
+        ? this._renderFloorSwitcher(floors, active, c, rot, renderHass, "plan")
         : nothing}
         </div>
         </div>
-        ${c.showViewControls ? renderViewControls({
-          view: iso ? "3d" : "2d", appearance: normalizeAppearance(c.appearance), rotation: targetRotation,
-          canReset: !!(this._viewOverride || this._appearanceOverride || this._rotation.target || this._rotation.running || this._zoomedAreaId || this._viewZoom),
-          exportEnabled: !!c.showExport,
-          setView: (view) => { this._rotation.finish(); this._viewOverride = view === (normalizeProjection(this._config!.view ?? this._config!.projection) === "iso" ? "3d" : "2d") ? undefined : view; },
-          setAppearance: (appearance) => { this._appearanceOverride = appearance === normalizeAppearance(this._config!.appearance) ? undefined : appearance; },
-          rotate: (step) => this._rotation.turn(step, iso && this.isConnected && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches),
-          reset: () => this._resetView(),
-          download: () => downloadLineArtSvg(c, active, targetRotation, effHass),
-        }) : c.showExport ? html`<div class="export-bar">
-          <button type="button" title=${`Download line art of ${active.name} as SVG`}
-            @click=${() => downloadLineArtSvg(c, active, targetRotation, effHass)}>Export SVG</button>
-        </div>` : nothing}
+        </div>
         </div>
       </ha-card>
     `;
@@ -4612,13 +4691,13 @@ export class FloorplanCard extends LitElement {
     c: FloorplanCardConfig,
     rot: number = 0,
     renderHass?: RenderHass,
-  ): TemplateResult {
+    where: "header" | "plan" = "plan",
+  ): TemplateResult | typeof nothing {
     // Where the author put it (issue #281), mapped into the displayed frame
     // like every other anchor so a rotated card keeps it in the same corner of
-    // the house. Absent, the CSS corner it has always used stands — the class
-    // is what switches between the two, so an unpositioned plan emits no
-    // inline style at all and is byte-identical to before.
+    // the house. An unplaced switcher lives in the title row, not over the plan.
     const at = floorSwitcherAnchor(c);
+    if (where === "header" ? !!at : !at) return nothing;
     const placed = at
       ? rotatePlanPoint(at.x, at.y, cssNumber(c.width, DEFAULT_WIDTH), cssNumber(c.height, DEFAULT_HEIGHT), rot)
       : undefined;
@@ -4634,7 +4713,7 @@ export class FloorplanCard extends LitElement {
     });
     return html`
       <div
-        class="floor-switcher ${floorSwitcherClasses(c)} ${placed ? "placed" : ""} ${summaries.some(Boolean) ? "has-summaries" : ""}"
+        class="floor-switcher ${floorSwitcherClasses(c, where === "header")} ${placed ? "placed" : ""} ${summaries.some(Boolean) ? "has-summaries" : ""}"
         part="floor-switcher"
         role="group"
         aria-label="Select floor"
@@ -4687,6 +4766,10 @@ export class FloorplanCard extends LitElement {
     css`
     ha-card {
       height: 100%;
+      /* Never taller than the screen: the dashboard may reserve more rows than
+         a phone can show. The stage shrinks to fit what is left. */
+      max-height: var(--fp-card-max-height, calc(100vh - 112px));
+      max-height: var(--fp-card-max-height, calc(100dvh - 112px));
       box-sizing: border-box;
       overflow: hidden;
       /* The skin paints the card, not just the plan: .plan is only the canvas
@@ -4727,9 +4810,43 @@ export class FloorplanCard extends LitElement {
     .card-shell.replay-visible .stage {
       min-height: 0;
     }
+    .card-content {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      min-width: 0;
+    }
+    /* Title row: the card's own title on the left, the unplaced floor switcher
+       on the right, in one line. */
+    .card-top {
+      display: flex;
+      align-items: center;
+      gap: 8px 12px;
+      flex: 0 0 auto;
+      min-width: 0;
+      padding: 12px 16px 0;
+    }
+    .card-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      margin: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: var(--ha-card-header-font-size, 24px);
+      font-weight: 400;
+      line-height: 1.2;
+      color: var(--ha-card-header-color, var(--primary-text-color));
+    }
+    @container fp-card (max-width: 449px) {
+      .card-top { padding: 8px 10px 0; gap: 8px; }
+      .card-title { font-size: var(--ha-card-header-font-size, 20px); }
+    }
     .stage {
       position: relative;
       width: 100%;
+      aspect-ratio: var(--fp-stage-ratio);
       /* Takes the space the header leaves, and may shrink below its content:
          without min-height a flex item floors at its content size and the
          plan pushes the stage past the card again. */
@@ -4853,6 +4970,23 @@ export class FloorplanCard extends LitElement {
       pointer-events: auto;
       z-index: 1;
     }
+    /* The title row's switcher: in flow, on the right of the title, horizontal
+       unless the author asked for a vertical column. */
+    .card-top .floor-switcher {
+      position: static;
+      top: auto;
+      right: auto;
+      flex: 0 1 auto;
+      max-width: 100%;
+      min-width: 0;
+      margin-left: auto;
+      z-index: auto;
+    }
+    .card-top .floor-switcher.has-summaries {
+      max-height: none;
+      margin: 0;
+      padding: 0;
+    }
     /* Placed by the author (issue #281). The corner rules above are overridden
        rather than made conditional, so a plan that sets no position emits no
        inline style and renders exactly as it always has. The right:auto is the
@@ -4867,20 +5001,6 @@ export class FloorplanCard extends LitElement {
        middle of the block rather than a corner of it — which is what makes a
        drag feel like it is holding the thing it is holding. A wrapped compact
        row centres the same way. */
-    /* Compact chrome (issue #152): the buttons run across the top strip
-       instead of down the side, so they share it with the title chip rather
-       than each claiming their own band. Wrapped, because a plan with eight
-       floors is exactly the case a row is worst at — better a second short
-       row than buttons off the edge of the card. Right-aligned so the row
-       grows back toward the title rather than through it. */
-    /* Room for the title chip on the left, so a long floor name and a long
-       title don't meet in the middle — the chip's own max-width leaves the
-       same margin from the other side. Only when there *is* a chip: a compact
-       card with no title has the whole strip, and reserving 44% of it would
-       wrap the buttons for nothing. */
-    .stage.compact-title .floor-switcher.row:not(.placed) {
-      left: 44%;
-    }
     .floor-switcher button {
       cursor: pointer;
     }
@@ -4967,6 +5087,17 @@ export class FloorplanCard extends LitElement {
        CSS transform is off because the camera owns the view. The whole
        gesture belongs to the card here: a 3D viewer that leaves the vertical
        swipe to the page cannot be tilted. */
+    /* WebGL fills its box. On a phone held upright, the canvas ratio would
+       leave a wide 16:9 strip; give the stage a tall box so the 3D view uses
+       the screen. In a fixed-height dashboard the stage still shrinks to the
+       slot it is given (flex, min-height 0). */
+    @media (orientation: portrait) and (max-width: 600px) {
+      .stage.webgl-stage {
+        aspect-ratio: auto;
+        height: min(calc(100vh - 190px), 140vw);
+        height: min(calc(100dvh - 190px), 140vw);
+      }
+    }
     .plan.webgl {
       touch-action: none;
       user-select: none;
@@ -5045,7 +5176,8 @@ export class FloorplanCard extends LitElement {
       display: flex;
       flex: 0 0 auto;
       justify-content: flex-end;
-      padding: 4px 8px 8px;
+      padding: 8px 12px;
+      border-top: 1px solid var(--divider-color, #e2e7ea);
     }
     .export-bar button {
       font: inherit;

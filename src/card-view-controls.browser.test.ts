@@ -196,7 +196,7 @@ describe("live view controls", () => {
     expect(getComputedStyle(t.root.querySelector(".plan")!).backgroundColor).toBe("rgb(18, 52, 86)");
   });
 
-  it("is keyboard operable and wraps below the canvas without clipped touch controls", async () => {
+  it("is keyboard operable and sits in its own row above the canvas without clipped touch controls", async () => {
     const t = await mount({showExport:true});
     t.button("Line art").focus();
     await userEvent.keyboard(" ");
@@ -207,7 +207,7 @@ describe("live view controls", () => {
       t.card.style.width=`${width}px`;
       const stage = t.root.querySelector(".stage")!.getBoundingClientRect();
       const toolbar = t.root.querySelector(".view-controls")!.getBoundingClientRect();
-      expect(toolbar.top).toBeGreaterThanOrEqual(stage.bottom);
+      expect(toolbar.bottom).toBeLessThanOrEqual(stage.top);
       for(const button of t.root.querySelectorAll<HTMLButtonElement>(".view-controls button")) {
         const r=button.getBoundingClientRect();
         expect(r.left).toBeGreaterThanOrEqual(toolbar.left);

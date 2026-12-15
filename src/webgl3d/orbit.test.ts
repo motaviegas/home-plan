@@ -27,6 +27,11 @@ describe("orbitFit", () => {
     expect(Number.isFinite(s.radius)).toBe(true);
     expect(s.radius).toBeGreaterThan(0);
   });
+
+  it("steps back for a narrow box so the plan fits across it too", () => {
+    expect(orbitFit(1000, 600, 60, 0.5).radius).toBeGreaterThan(fit.radius);
+    expect(orbitFit(1000, 600, 60, 2).radius).toBe(fit.radius);
+  });
 });
 
 describe("orbitProject", () => {

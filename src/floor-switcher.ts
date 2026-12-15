@@ -4,9 +4,12 @@ import type { FloorplanCardConfig } from "./types";
 /** The live buttons and the editor's drag handle use the same appearance. */
 export function floorSwitcherClasses(
   c: Pick<FloorplanCardConfig, "floorSwitcher" | "compactHeader">,
+  inHeader = false,
 ): string {
   const layout = c.floorSwitcher?.layout;
-  const row = layout === "horizontal" || (layout !== "vertical" && c.compactHeader === true);
+  // The title row is a row: automatic becomes horizontal there unless the
+  // author asked for a vertical column explicitly.
+  const row = layout === "horizontal" || (layout !== "vertical" && (c.compactHeader === true || inHeader));
   return `${row ? "row" : ""} ${c.floorSwitcher?.style === "buttons" ? "buttons" : ""}`;
 }
 

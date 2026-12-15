@@ -58,12 +58,18 @@ export function world(p: PlanPoint3): [number, number, number] {
  * sphere fits the vertical field of view, looking from the south at a
  * three-quarter elevation — the angle a 3D viewer opens on.
  */
-export function orbitFit(planW: number, planH: number, wallHeight: number): OrbitState {
+export function orbitFit(planW: number, planH: number, wallHeight: number, aspect = planW / planH): OrbitState {
   const w = planW > 0 ? planW : 1000;
   const h = planH > 0 ? planH : 600;
   const wall = wallHeight > 0 ? wallHeight : 0;
   const sphere = 0.5 * Math.hypot(w, h) + wall * 0.5;
-  const radius = (sphere / Math.sin((ORBIT_FOV / 2) * Math.PI / 180)) * 1.05;
+  // Fit the sphere in both fields of view: a narrow box (a phone held upright)
+  // has a smaller horizontal angle, so the camera steps back until the plan
+  // fits across as well as up and down.
+  const halfV = (ORBIT_FOV / 2) * Math.PI / 180;
+  const boxAspect = aspect > 0 ? aspect : w / h > 0 ? w / h : 1;
+  const half = Math.min(halfV, Math.atan(Math.tan(halfV) * boxAspect));
+  const radius = (sphere / Math.sin(half)) * 1.05;
   return {
     theta: 0,
     phi: 0.95,

@@ -35,7 +35,8 @@ afterEach(() => { document.body.replaceChildren(); });
 describe("floor switcher appearance", () => {
   it("keeps the classic appearance and per-floor accent by default", async () => {
     const t = await mount();
-    expect(getComputedStyle(t.switcher!).flexDirection).toBe("column");
+    // Unplaced buttons live in the title row, so they run horizontally there.
+    expect(getComputedStyle(t.switcher!).flexDirection).toBe("row");
     const style = getComputedStyle(t.buttons()[0]);
     expect(style.borderRadius).toBe("6px");
     expect(style.fontSize).toBe("12px");
@@ -59,9 +60,9 @@ describe("floor switcher appearance", () => {
   });
 
   it.each([
-    [false, undefined, "column"], [true, undefined, "row"],
+    [false, undefined, "row"], [true, undefined, "row"],
     [false, "horizontal", "row"], [true, "vertical", "column"],
-    [true, "auto", "row"], [false, "unknown", "column"],
+    [true, "auto", "row"], [false, "unknown", "row"],
   ])("resolves compact=%s and layout=%s to %s", async (compact, layout, direction) => {
     const t = await mount({ compactHeader: compact as boolean, floorSwitcher: { layout } as never });
     expect(getComputedStyle(t.switcher!).flexDirection).toBe(direction);

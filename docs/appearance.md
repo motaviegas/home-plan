@@ -369,8 +369,9 @@ stays thinner than the walls beside it.
 
 Choose **Project → Floor switcher → Style → Dashboard buttons** for larger floor
 buttons that use Home Assistant's theme colours and card radius. **Layout** chooses a
-horizontal row or vertical column independently of the compact header. Automatic keeps
-the existing behaviour: a column normally, a row with `compactHeader: true`.
+horizontal row or vertical column. Automatic follows where the switcher is: a row in
+the card's title row, and a column when placed on the plan with `x`/`y` (a row with
+`compactHeader: true`).
 
 ![The same floorplan with classic floor labels and dashboard buttons](../assets/issue-353/comparison.jpg)
 
@@ -383,7 +384,8 @@ floorSwitcher:
   'y': 152
 ```
 
-Omit `x` and `y` to keep the top-right position. Classic (`style: default`) keeps the
+Omit `x` and `y` to keep the buttons in the card's title row, to the right of the title.
+Classic (`style: default`) keeps the
 small labels and plan skin colours; Dashboard buttons use the dashboard theme even when
 the plan has a different skin. Both styles use each floor's existing `short` label and
 active `color`. The full name remains available as the tooltip and accessible name, and
@@ -448,9 +450,11 @@ still have no switcher.
 
 ## Where the floor switcher sits
 
-The floor buttons have always been pinned to the plan's top-right corner. That is a guess
-about the drawing, and only the author knows whether their plan has anything there — *"they
-often end up right in the middle of the floor plan on smaller screens"* (issue #281).
+Without coordinates the floor buttons sit on the right of the card's title row, in one
+line with the title, and never cover the drawing. That row is not always enough: only
+the author knows where a plan has room for them — *"they often end up right in the
+middle of the floor plan on smaller screens"* (issue #281). Giving `x`/`y` puts them on
+the plan at that point.
 
 ![The same plan twice: the switcher over the bedroom, and moved down into the empty hall](img/floor-switcher-position.png)
 
@@ -470,12 +474,13 @@ tablet keeps the switcher in the same corner of the house.
 A point outside the canvas is kept rather than clamped — a plan whose walls stop short of
 the edge has real margin to park it in.
 
-**Zooming into a room does not carry the switcher with it.** The buttons are how you change
-floor, and a zoom can scale the plan well past the card, so a switcher that travelled with
-the drawing would leave the screen the moment you tapped a room at the far end — with no
-way to change floor until you zoomed back out. It holds its place in the card instead. The
-position you choose is measured against the unzoomed plan, which is the view people
-normally see.
+**Zooming into a room does not carry a placed switcher with it.** The buttons are how you
+change floor, and a zoom can scale the plan well past the card, so a switcher that
+travelled with the drawing would leave the screen the moment you tapped a room at the far
+end — with no way to change floor until you zoomed back out. It holds its place in the
+card instead. The position you choose is measured against the unzoomed plan, which is
+the view people normally see. Unplaced buttons are in the title row, outside the zoom,
+so they never move either.
 
 **Project → Floor switcher** carries X and Y fields and a *Back to the corner* button —
 the coordinates because a drag needs a pointer and is aimed by eye, and the button because
@@ -618,12 +623,10 @@ title: Ground floor
 compactHeader: true
 ```
 
-- The **title** becomes a small chip in the plan's top-left corner instead of an
-  `ha-card` header. That header is a fixed ~76px whatever it says — 48px of line-height
-  plus its padding — and none of it is reachable from outside `ha-card`, so the only way
-  to stop spending it is not to use it.
-- The **floor buttons** lay out as a row rather than a column, sharing that one strip
-  with the title instead of running down the side.
+- The **title** becomes a small chip in the plan's top-left corner instead of sitting
+  in the card's own title row. That saves the title's height above the drawing.
+- The **floor buttons** stay in the title row, on the right (or on the plan when placed
+  with `x`/`y`).
 
 Off by default, because the title then sits over the drawing — the right trade only when
 there is room for it, which is the author's call. Set it in the editor under
@@ -734,7 +737,7 @@ with simulated lights, doors and both themes.
 
 Enable **Project → View → View → Allow SVG download**, or add `showExport: true`, for
 an optional download button at the end of the view controls. Without view controls,
-it appears as **Export SVG** below the plan. Select a floor, then download it.
+it appears as **Export SVG** in its own row above the plan. Select a floor, then download it.
 The download uses the current 2D or 3D view and the selected destination rotation
 (even while a turn is still moving), including orientation overrides. It always includes the full canvas, even while
 zoomed into a room. Open the SVG directly in a browser, print it, or insert it into
