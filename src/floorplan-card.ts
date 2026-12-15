@@ -4820,6 +4820,10 @@ export class FloorplanCard extends LitElement {
     /* Title row: the card's own title on the left, the unplaced floor switcher
        on the right, in one line. */
     .card-top {
+      /* A zoomed room can paint past the stage; the title row and its floor
+         buttons must stay above it, as the view controls already do. */
+      position: relative;
+      z-index: 2;
       display: flex;
       align-items: center;
       gap: 8px 12px;

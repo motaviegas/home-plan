@@ -6,7 +6,7 @@ import { emptyConfig } from "./types";
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 describe("SVG export control", () => {
-  it("is opt-in and stays below the canvas at desktop and phone widths", async () => {
+  it("is opt-in and stays above the canvas at desktop and phone widths", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     const card = document.createElement("home-plan-card") as FloorplanCard;
@@ -23,7 +23,7 @@ describe("SVG export control", () => {
       host.style.width = `${width}px`;
       const stage = card.shadowRoot!.querySelector(".stage")!.getBoundingClientRect();
       const box = button.getBoundingClientRect();
-      expect(box.top).toBeGreaterThanOrEqual(stage.bottom);
+      expect(box.bottom).toBeLessThanOrEqual(stage.top);
       expect(box.right).toBeLessThanOrEqual(host.getBoundingClientRect().right);
       expect(stage.width).toBeCloseTo(width);
     }

@@ -3,6 +3,13 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.12
+
+### Floor buttons stay visible over a zoomed room
+
+- A zoomed room could paint over the new title row. The title row now stays above
+  the drawing, so the floor buttons remain visible and tappable while zoomed.
+
 ## 0.0.11
 
 ### A card that fits the screen
