@@ -1647,6 +1647,7 @@ describe("wallForm / projectForm / floorImageForm", () => {
       "roomFocusInterval",
       "zoomControls",
       "navigation3d",
+      "navigation2d",
       "offlineStyle",
     ]);
     expect(form.data.rotation).toBe("0");
@@ -2616,7 +2617,7 @@ describe("every field lands in exactly one panel group", () => {
     ];
     const ROTATION = ["rotation", "rotationPortrait", "rotationLandscape"];
     const SIZE = ["overlayScale", "overlayMinWidth", "compactHeader"];
-    const ROOMS = ["zoomedOverlayAuto", "zoomedOverlayScale", "roomFocusControls", "roomFocusInterval", "roomFocusRooms", "zoomControls", "navigation3d"];
+    const ROOMS = ["zoomedOverlayAuto", "zoomedOverlayScale", "roomFocusControls", "roomFocusInterval", "roomFocusRooms", "zoomControls", "navigation3d", "navigation2d"];
     const DEVICES = ["offlineStyle"];
     // Canvas units, so the conditional overlayMinWidth field is produced too,
     // and 3D with detailed furniture cut separately, so the wall fields and
@@ -3464,6 +3465,27 @@ describe("3D navigation in the display form (navigation3d)", () => {
     expect(form.toPatch({ navigation3d: true, zoomControls: false })).toEqual({
       navigation3d: true,
       zoomControls: undefined,
+    });
+  });
+});
+
+describe("2D navigation in the display form (navigation2d)", () => {
+  const base = { type: "t", width: 1000, height: 600 } as FloorplanCardConfig;
+
+  it("is off unless the config says so, and off stays out of the YAML", () => {
+    expect(projectDisplayForm(base).data.navigation2d).toBe(false);
+    expect(projectDisplayForm({ ...base, navigation2d: true }).data.navigation2d).toBe(true);
+    expect(projectDisplayForm(base).toPatch({ navigation2d: true })).toEqual({ navigation2d: true });
+    expect(
+      projectDisplayForm({ ...base, navigation2d: true }).toPatch({ navigation2d: false })
+    ).toEqual({ navigation2d: undefined });
+  });
+
+  it("is independent of the 3D option, so either view can navigate", () => {
+    const form = projectDisplayForm(base);
+    expect(form.toPatch({ navigation2d: true, navigation3d: false })).toEqual({
+      navigation2d: true,
+      navigation3d: undefined,
     });
   });
 });

@@ -3383,7 +3383,14 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         name: "navigation3d",
         label: "Navigate the 3D view",
         helper:
-          "Drag to turn the 3D house (left button or one finger); right-drag or two fingers move it while zoomed (the right one opens no menu); wheel or pinch zooms about the cursor. Adds the +/− buttons, keeps the picture inside its frame, and a swipe up or down still scrolls the page. Nothing happens in the 2D view",
+          "Drag to turn the 3D house (left button or one finger); right-drag or two fingers move it at any zoom (the right one opens no menu); wheel or pinch zooms about the cursor. Adds the +/− buttons, lets the picture move up to half a card past its edge, and a swipe up or down still scrolls the page. Nothing happens in the 2D view",
+        selector: { boolean: {} },
+      },
+      {
+        name: "navigation2d",
+        label: "Navigate the 2D plan",
+        helper:
+          "Two fingers pinch and move the 2D plan, one finger or either mouse button drags it at any zoom (the right one opens no menu), the wheel zooms about the cursor, and the +/− buttons are added. The picture may move up to half a card past its edge, and a swipe up or down still scrolls the page. Nothing happens in the 3D view",
         selector: { boolean: {} },
       },
       {
@@ -3432,6 +3439,7 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
       roomFocusRooms: (normalizeRoomFocus(c.roomFocus)?.rooms ?? []).join(", "),
       zoomControls: c.zoomControls === true,
       navigation3d: c.navigation3d === true,
+      navigation2d: c.navigation2d === true,
       offlineStyle: offlineStyleOf(c),
     },
     toPatch: (p) => {
@@ -3470,6 +3478,8 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         out = { ...out, zoomControls: undefined };
       if ("navigation3d" in out && !out.navigation3d)
         out = { ...out, navigation3d: undefined };
+      if ("navigation2d" in out && !out.navigation2d)
+        out = { ...out, navigation2d: undefined };
       if ("offlineStyle" in out && out.offlineStyle === DEFAULT_OFFLINE_STYLE)
         out = { ...out, offlineStyle: undefined };
       // Same again for the zoomed overlay: 1 means "no different while zoomed",

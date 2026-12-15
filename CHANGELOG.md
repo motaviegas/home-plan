@@ -3,6 +3,15 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.8
+
+### Navigation in both views
+
+- The picture moves freely at any zoom, also at 1×, up to half a card past its edge,
+  like a 3D viewer (`navigation3d`).
+- The 2D view can navigate too, with two fingers, the wheel, a drag and the +/− buttons
+  (`navigation2d`, new). A card can carry both options.
+
 ## 0.0.7
 
 ### 3D navigation

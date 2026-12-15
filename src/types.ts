@@ -2551,16 +2551,35 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
    * front — but only the sideways part. A swipe up or down on the plan still
    * scrolls the dashboard, and two fingers still reach the card.
    *
-   * The move is clamped exactly like the zoomed plan's, so the picture never
-   * comes out of the frame and leaves a band of empty card. At 1x that limit is
-   * zero, because the whole plan already fills the frame; there is room to move
-   * as soon as the view is zoomed. The turn has no limit: it works from 1x and
-   * reserves a frame that fits the house at every angle.
+   * The move is free like a 3D viewer's: the picture can be dragged at any
+   * zoom, from 1x, up to half a card past the plan's own edge
+   * (`NAVIGATION_MARGIN_PCT`), so nothing is trapped in a corner. The turn has
+   * no limit: it works from 1x and reserves a frame that fits the house at
+   * every angle.
    *
    * The camera still sees the house straight on from the isometric angle: the
-   * turn goes all the way round, the tilt does not exist yet.
+   * turn goes all the way round, the tilt does not exist yet. In the 2D view
+   * this option does nothing; `navigation2d` is its counterpart there.
    */
   navigation3d?: boolean;
+  /**
+   * Navigation in the flat (2D) view (`navigation2d`), the counterpart of
+   * `navigation3d`: two fingers pinch to zoom about the point between them and
+   * move the picture at the same time, one finger (or the left mouse button)
+   * drags it, the right mouse button drags too (and opens no menu), the plain
+   * wheel zooms about the cursor with no key to hold, `true` adds the same +/−
+   * buttons as `zoomControls`, and Escape returns to the whole plan.
+   *
+   * The move is free at any zoom, from 1x, up to half a card past the plan's
+   * own edge — the same margin `navigation3d` gives the 3D view. The hand is
+   * the same as everywhere: a press that does not move is still a tap, a room
+   * opens, a device toggles.
+   *
+   * Like `navigation3d` it claims `touch-action: pan-y`, so a swipe up or down
+   * on the plan still scrolls the dashboard and a sideways swipe moves the
+   * picture. Off by default, and it does nothing in the 3D view.
+   */
+  navigation2d?: boolean;
   /**
    * Under `overlayScale: plan`, size the overlay as though the displayed plan
    * were at least this wide (px). All overlay measures stop shrinking together.

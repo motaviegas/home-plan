@@ -1,5 +1,6 @@
 /**
- * 3D navigation (`navigation3d`): one gesture, three dialects.
+ * 3D and 2D navigation (`navigation3d`, `navigation2d`): one gesture, three
+ * dialects.
  *
  * The same physical pinch arrives differently on each engine (see
  * `pintch/platforms.md`):
@@ -22,11 +23,12 @@
  * the pan and the rotation with no code of its own: the transform moves the box,
  * not the drawing, so it does not care whether the drawing is SVG.
  *
- * There is no margin and no extra allowance: the clamp is `clampView`'s, so the
- * picture's own edge never comes inside the frame and no band of empty card is
- * ever left behind. The price is that at 1× the range is exactly zero — the
- * whole plan already fills the frame, so there is nothing to drag it into
- * without uncovering it.
+ * There is no margin by default: the clamp is `clampView`'s, so the picture's
+ * own edge never comes inside the frame and no band of empty card is ever left
+ * behind. With `navigation3d` or `navigation2d` the card passes
+ * `NAVIGATION_MARGIN_PCT` as the margin, and the picture may then move up to
+ * half a card past its edge — also at 1×, which is what gives the 3D view the
+ * free movement of a 3D viewer and lets a 2D pinch move from the whole plan.
  */
 import { MAX_PLAN_ZOOM, panBy, wheelZoomFactor, zoomAt } from "./plan-zoom";
 import type { AreaZoomTransform } from "./render";
@@ -123,27 +125,30 @@ function fraction(v: number, size: number): number {
  * of sliding under them.
  *
  * Both are clamped by `clampView`, so the move stops at the frame's edge like a
- * drag does, and a pinch that only travels at 1× changes nothing.
+ * drag does; with the navigation margin it goes as far past it as the margin
+ * says, also at 1×.
  */
 export function pinchScaled(
   anchor: PinchAnchor,
   factor: number,
   x: number,
   y: number,
-  max = MAX_PLAN_ZOOM
+  max = MAX_PLAN_ZOOM,
+  margin = 0
 ): AreaZoomTransform {
   // A pinch whose scale is broken still follows the fingers: losing the zoom is
   // better than freezing the picture under them.
   if (!Number.isFinite(factor) || factor <= 0)
-    return panBy(anchor.view, x - anchor.x, y - anchor.y, anchor.boxW, anchor.boxH, max);
+    return panBy(anchor.view, x - anchor.x, y - anchor.y, anchor.boxW, anchor.boxH, max, margin);
   const zoomed = zoomAt(
     anchor.view,
     factor,
     fraction(anchor.x, anchor.boxW),
     fraction(anchor.y, anchor.boxH),
-    max
+    max,
+    margin
   );
-  return panBy(zoomed, x - anchor.x, y - anchor.y, anchor.boxW, anchor.boxH, max);
+  return panBy(zoomed, x - anchor.x, y - anchor.y, anchor.boxW, anchor.boxH, max, margin);
 }
 
 /** The view a two-finger pinch asks for, from the fingers' current positions. */
@@ -151,10 +156,11 @@ export function pinchFromPoints(
   anchor: PinchAnchor,
   a: ScreenPoint,
   b: ScreenPoint,
-  max = MAX_PLAN_ZOOM
+  max = MAX_PLAN_ZOOM,
+  margin = 0
 ): AreaZoomTransform {
   const now = pairSample(a, b);
-  return pinchScaled(anchor, now.distance / anchor.distance, now.x, now.y, max);
+  return pinchScaled(anchor, now.distance / anchor.distance, now.x, now.y, max, margin);
 }
 
 /** Whether two views are the same, to decide whether an event was consumed. */
@@ -211,10 +217,10 @@ export interface BoxLike {
 /**
  * A wheel event as a zoom, or `null` when it is not one.
  *
- * `plain` says whether an unmodified wheel may zoom: true only in the 3D view
- * with `navigation3d`. A plain wheel outside that is the dashboard's scroll and
- * must stay untouched, which is the whole reason this test is explicit rather
- * than "any wheel is a zoom".
+ * `plain` says whether an unmodified wheel may zoom: true in a view with
+ * `navigation3d` (3D) or `navigation2d` (flat). A plain wheel outside that is
+ * the dashboard's scroll and must stay untouched, which is the whole reason
+ * this test is explicit rather than "any wheel is a zoom".
  */
 export function wheelSample(ev: WheelLike, box: BoxLike, plain: boolean): WheelSample | null {
   if (ev.ctrlKey !== true && !plain) return null;

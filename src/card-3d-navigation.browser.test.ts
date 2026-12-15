@@ -19,6 +19,7 @@ import { userEvent } from "@vitest/browser/context";
 import "./floorplan-card";
 import type { FloorplanCard } from "./floorplan-card";
 import type { FloorplanCardConfig } from "./types";
+import { NAVIGATION_MARGIN_PCT } from "./plan-zoom";
 
 let seq = 0;
 
@@ -283,31 +284,41 @@ describe("turning the house", () => {
   });
 });
 
-describe("the clamp (the fix this branch is about)", () => {
-  it("cannot move a whole plan: the frame is already full", async () => {
+describe("the free move (the margin navigation allows)", () => {
+  it("moves a whole plan, up to half a card past its edge", async () => {
     const t = await mount();
-    await t.drag(400, 300);
-    expect(t.transform()).toEqual({ tx: 0, ty: 0, scale: 1 });
-    await t.drag(-400, -300);
-    expect(t.transform()).toEqual({ tx: 0, ty: 0, scale: 1 });
+    await t.drag(1000, 1000);
+    expect(t.transform()).toEqual({ tx: NAVIGATION_MARGIN_PCT, ty: NAVIGATION_MARGIN_PCT, scale: 1 });
+    await t.drag(-1000, -1000);
+    expect(t.transform()).toEqual({ tx: -NAVIGATION_MARGIN_PCT, ty: -NAVIGATION_MARGIN_PCT, scale: 1 });
   });
 
-  it("never leaves a band of empty card, however far it is dragged", async () => {
+  it("never leaves more than the margin of empty card, however far it is dragged", async () => {
     const t = await mount();
     // Two of these reach the 10x ceiling; the drags then run at the limit.
     for (let i = 0; i < 12; i++) t.wheel(-1000);
     await frame();
     await t.card.updateComplete;
     const scale = t.transform().scale;
+    const M = NAVIGATION_MARGIN_PCT;
     for (const [dx, dy] of [[5000, 5000], [-5000, -5000], [5000, -5000], [-5000, 5000]]) {
       await t.drag(dx, dy);
       const v = t.transform();
       expect(v.scale).toBe(scale);
-      expect(v.tx).toBeLessThanOrEqual(0);
-      expect(v.tx).toBeGreaterThanOrEqual(100 * (1 - scale));
-      expect(v.ty).toBeLessThanOrEqual(0);
-      expect(v.ty).toBeGreaterThanOrEqual(100 * (1 - scale));
+      expect(v.tx).toBeLessThanOrEqual(M);
+      expect(v.tx).toBeGreaterThanOrEqual(100 * (1 - scale) - M);
+      expect(v.ty).toBeLessThanOrEqual(M);
+      expect(v.ty).toBeGreaterThanOrEqual(100 * (1 - scale) - M);
     }
+  });
+
+  it("is the whole plan again after Escape", async () => {
+    const t = await mount();
+    await t.drag(1000, 1000);
+    expect(t.transform().tx).toBe(NAVIGATION_MARGIN_PCT);
+    t.plan().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await t.card.updateComplete;
+    expect(t.transform()).toEqual({ tx: 0, ty: 0, scale: 1 });
   });
 });
 
@@ -393,20 +404,88 @@ describe("two fingers", () => {
     expect(calls).toEqual([]);
   });
 
-  it("cannot move a whole plan: the frame is already full", async () => {
+  it("move a whole plan freely, within the margin", async () => {
     const t = await mount();
     const r = t.plan().getBoundingClientRect();
     const cy = r.top + r.height / 2;
     t.pointer("pointerdown", 1, r.left + 100, cy);
     t.pointer("pointerdown", 2, r.left + 200, cy, { isPrimary: false });
     await frame();
-    // Both fingers travel, neither spreads: a move, which the clamp refuses.
+    // Both fingers travel, neither spreads: a move, which the margin allows.
     t.pointer("pointermove", 1, r.left + 160, cy);
     t.pointer("pointermove", 2, r.left + 260, cy, { isPrimary: false });
     await frame();
     t.pointer("pointerup", 2, r.left + 260, cy, { isPrimary: false });
     t.pointer("pointerup", 1, r.left + 160, cy);
     await t.card.updateComplete;
-    expect(t.transform()).toEqual({ tx: 0, ty: 0, scale: 1 });
+    const v = t.transform();
+    expect(v.scale).toBe(1);
+    expect(v.tx).toBeGreaterThan(0);
+    expect(v.tx).toBeLessThanOrEqual(NAVIGATION_MARGIN_PCT);
+  });
+});
+
+describe("navigation2d in the flat view", () => {
+  const flat = { view: "2d", navigation3d: undefined, navigation2d: true } as Partial<FloorplanCardConfig>;
+
+  it("adds the +/− buttons and the sideways-only touch claim", async () => {
+    const t = await mount(flat);
+    expect(t.root.querySelector('button[aria-label="Zoom in"]')).not.toBeNull();
+    expect(getComputedStyle(t.plan()).touchAction).toBe("pan-y");
+  });
+
+  it("zooms with the plain wheel about the cursor", async () => {
+    const t = await mount(flat);
+    const ev = t.wheel(-100);
+    expect(ev.defaultPrevented).toBe(true);
+    await frame();
+    await t.card.updateComplete;
+    expect(t.transform().scale).toBeGreaterThan(1);
+  });
+
+  it("pinches with two fingers", async () => {
+    const t = await mount(flat);
+    const r = t.plan().getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    t.pointer("pointerdown", 1, cx - 50, cy);
+    t.pointer("pointerdown", 2, cx + 50, cy, { isPrimary: false });
+    await frame();
+    t.pointer("pointermove", 1, cx - 100, cy);
+    t.pointer("pointermove", 2, cx + 100, cy, { isPrimary: false });
+    await frame();
+    t.pointer("pointerup", 2, cx + 100, cy, { isPrimary: false });
+    t.pointer("pointerup", 1, cx - 100, cy);
+    await t.card.updateComplete;
+    await frame();
+    expect(t.transform().scale).toBeGreaterThan(1.5);
+  });
+
+  it("drags with one button at 1x, up to half a card", async () => {
+    const t = await mount(flat);
+    await t.drag(1000, 1000, 0);
+    expect(t.transform()).toEqual({ tx: NAVIGATION_MARGIN_PCT, ty: NAVIGATION_MARGIN_PCT, scale: 1 });
+  });
+
+  it("moves with the right button and opens no menu", async () => {
+    const t = await mount(flat);
+    const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    t.plan().dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(true);
+    await t.drag(50, 0);
+    expect(t.transform().tx).toBeGreaterThan(0);
+  });
+
+  it("does nothing in the 3D view, which has navigation3d", async () => {
+    const t = await mount({ view: "3d", navigation3d: undefined, navigation2d: true });
+    expect(getComputedStyle(t.plan()).touchAction).toBe("auto");
+    expect(t.wheel(-100).defaultPrevented).toBe(false);
+    expect(t.root.querySelector('button[aria-label="Zoom in"]')).toBeNull();
+  });
+
+  it("is not consumed in the 2D view while the option is off", async () => {
+    const t = await mount({ view: "2d", navigation3d: undefined, navigation2d: undefined });
+    expect(t.wheel(-100).defaultPrevented).toBe(false);
+    expect(getComputedStyle(t.plan()).touchAction).toBe("auto");
   });
 });

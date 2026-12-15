@@ -232,7 +232,7 @@ import { renderViewControls, viewControlStyles } from "./view-controls";
 import { AmountTween, OPENING_TWEEN_MS, rafTweenFrames } from "./opening-tween";
 import { RotationTween } from "./rotation";
 import { focusOrder, normalizeRoomFocus, stepFocus } from "./room-focus";
-import { isWholePlan, MAX_PLAN_ZOOM, panBy, pastPanThreshold, stepZoom, zoomAt } from "./plan-zoom";
+import { isWholePlan, MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT, panBy, pastPanThreshold, stepZoom, zoomAt } from "./plan-zoom";
 // Types only. The hero layer itself is a separate chunk and must never be
 // imported for real here, or three.js would land in every dashboard's bundle.
 import type { HeroFrame, HeroPropSpec } from "./hero/hero-geometry";
@@ -609,7 +609,8 @@ export class FloorplanCard extends LitElement {
     if (["rotation", "rotationPortrait", "rotationLandscape"].some((key) =>
       previous?.[key] !== config[key])) this._rotation.jump(0);
     // A view only outlives a config change while something can still open it.
-    if (!config.zoomControls && config.navigation3d !== true) this._viewZoom = undefined;
+    if (!config.zoomControls && config.navigation3d !== true && config.navigation2d !== true)
+      this._viewZoom = undefined;
     if (!config.showViewControls) {
       this._viewOverride = undefined;
       this._appearanceOverride = undefined;
@@ -1137,13 +1138,13 @@ export class FloorplanCard extends LitElement {
    * key, so the room arrows above never see one twice.
    */
   private readonly _onZoomKey = (ev: KeyboardEvent): boolean => {
-    if (!this._config?.zoomControls && !this._navigates3d) return false;
-    if (ev.key === "Escape" && (this._viewZoom || this._zoomedAreaId !== undefined || (this._navigates3d && this._rotation.value !== 0))) {
+    if (!this._config?.zoomControls && !this._navigates) return false;
+    if (ev.key === "Escape" && (this._viewZoom || this._zoomedAreaId !== undefined || (this._navigates && this._rotation.value !== 0))) {
       ev.preventDefault();
       this._showWholePlan();
       // A turn is part of the view in the 3D view: Escape puts the house
       // back at the angle it is configured with, as it puts the zoom back.
-      if (this._navigates3d && this._rotation.value !== 0) this._rotation.jump(0);
+      if (this._navigates && this._rotation.value !== 0) this._rotation.jump(0);
       this._restartFocusTimer();
       return true;
     }
@@ -1167,9 +1168,19 @@ export class FloorplanCard extends LitElement {
   }
 
   /**
+   * Whether the view on screen is the standing one. The viewer's own 2D/3D
+   * toggle counts, which is why the override comes first — the same order
+   * `_displayConfig()` uses. Read directly rather than through the config: this
+   * is asked once per pointer move, and this way it allocates nothing.
+   */
+  private get _viewIs3d(): boolean {
+    const view: unknown = this._viewOverride ?? this._config?.view ?? this._config?.projection;
+    return normalizeProjection(view) === "iso";
+  }
+
+  /**
    * True when this card navigates in 3D: `navigation3d` is on, and the view on
-   * screen is not the flat one. The viewer's own 2D/3D toggle counts too, which
-   * is why the override comes first — the same order `_displayConfig()` uses.
+   * screen is not the flat one.
    *
    * The test is "not the flat view", not "the isometric SVG": nothing below
    * asks how the 3D is drawn. It moves the `translate(%) scale()` pair on
@@ -1177,11 +1188,26 @@ export class FloorplanCard extends LitElement {
    * renderer and a free camera arrive without touching any of this.
    */
   private get _navigates3d(): boolean {
-    if (this._config?.navigation3d !== true) return false;
-    // Read the override directly rather than through `_displayConfig()`: this
-    // is asked once per pointer move, and this way it allocates nothing.
-    const view: unknown = this._viewOverride ?? this._config.view ?? this._config.projection;
-    return typeof view === "string" && view !== "2d" && view !== "plan";
+    return this._config?.navigation3d === true && this._viewIs3d;
+  }
+
+  /** The same navigation in the flat view, under `navigation2d`. */
+  private get _navigates2d(): boolean {
+    return this._config?.navigation2d === true && !this._viewIs3d;
+  }
+
+  /** Either view navigates: the gestures, the buttons and the scroll claim. */
+  private get _navigates(): boolean {
+    return this._navigates3d || this._navigates2d;
+  }
+
+  /**
+   * The pan margin the view is clamped with: half a card under navigation, so
+   * the picture moves from 1x and can stand off-centre like a 3D viewer, and
+   * none under the old `zoomControls`, which still stops at the plan's edge.
+   */
+  private get _navMargin(): number {
+    return this._navigates ? NAVIGATION_MARGIN_PCT : 0;
   }
 
   /** `heroes: true`, the 3D view on screen, and nothing has failed yet. */
@@ -1355,7 +1381,14 @@ export class FloorplanCard extends LitElement {
 
   /** "+" (1) or "−" (-1), about the centre of what is on screen. */
   private _zoomStep(dir: 1 | -1): void {
-    this._setViewZoom(stepZoom(this._shownZoom, dir));
+    const next = stepZoom(this._shownZoom, dir, MAX_PLAN_ZOOM, this._navMargin);
+    // Stepping down to 1x is the whole plan, pan included: under navigation a
+    // 1x picture can stand off-centre, and the way back is the whole plan.
+    if (dir < 0 && isWholePlan({ ...next, txPercent: 0, tyPercent: 0 })) {
+      this._showWholePlan();
+      return;
+    }
+    this._setViewZoom(next);
   }
 
   /**
@@ -1367,18 +1400,21 @@ export class FloorplanCard extends LitElement {
    */
   private readonly _onPanDown = (ev: PointerEvent): void => {
     this._swallowClick = false;
-    const nav = this._navigates3d;
+    const nav3d = this._navigates3d;
+    const nav = this._navigates;
     if (!this._config?.zoomControls && !nav) return;
-    // A right press moves the picture in the 3D view; anywhere else it is the
-    // browser's menu, and a left press keeps meaning what it always meant.
+    // A right press moves the picture in a view that navigates; anywhere else
+    // it is the browser's menu, and a left press keeps meaning what it always
+    // meant.
     const rightDrag = nav && ev.pointerType === "mouse" && ev.button === 2;
     if (ev.pointerType === "mouse" && ev.button !== 0 && !rightDrag) return;
     // No menu will open on this plan while it is navigable (see
     // `_onPlanContextMenu`), so the browser cannot steal the press for one.
     if (rightDrag) ev.preventDefault();
 
-    // Touch, in the 3D view: every finger is kept, because the second one is
-    // exactly what starts a pinch. The first one turns the house, and
+    // Touch, in a view that navigates (3D or 2D): every finger is kept,
+    // because the second one is exactly what starts a pinch. The first one
+    // turns the house in 3D and moves the picture in 2D, and
     // `touch-action: pan-y` has already let the page keep the vertical part of
     // it — a swipe up or down is still the dashboard's scroll.
     if (nav && ev.pointerType === "touch") {
@@ -1391,9 +1427,9 @@ export class FloorplanCard extends LitElement {
     }
 
     if (!ev.isPrimary) return;
-    // At 1x the 2D view has nothing to drag. The 3D view keeps the press: the
-    // clamp refuses the move (the whole plan already fills the frame), but the
-    // press must stop being a tap on a device once it travels.
+    // `zoomControls` alone still needs a zoom to drag: at 1x it has nothing to
+    // move. Navigation keeps the press, because its margin lets a 1x picture
+    // move, and the press must stop being a tap on a device once it travels.
     if (!nav && isWholePlan(this._shownZoom)) return;
     // A press whose release landed outside the plan (on a corner button, past
     // the card) never ended; a new primary press replaces it.
@@ -1404,9 +1440,9 @@ export class FloorplanCard extends LitElement {
       id: ev.pointerId, x: ev.clientX, y: ev.clientY, from: this._shownZoom,
       w: r.width, h: r.height, plan, dragging: false,
       // In the 3D view a drag turns the house; the right button (mouse) and
-      // two fingers (touch, through the pinch) move it instead. Everywhere
-      // else a drag has one meaning, moving the zoomed plan.
-      mode: nav && !rightDrag ? "orbit" : "pan",
+      // two fingers (touch, through the pinch) move it instead. In 2D and
+      // under `zoomControls` a drag has one meaning, moving the plan.
+      mode: nav3d && !rightDrag ? "orbit" : "pan",
       fromRot: this._rotation.value,
     };
   };
@@ -1457,7 +1493,7 @@ export class FloorplanCard extends LitElement {
       if (!(r.width > 0 && r.height > 0)) return;
       const a = { x: pair[0].x - r.left, y: pair[0].y - r.top };
       const b = { x: pair[1].x - r.left, y: pair[1].y - r.top };
-      this._writeNav(pinchFromPoints(this._pinchAnchor, a, b, MAX_PLAN_ZOOM));
+      this._writeNav(pinchFromPoints(this._pinchAnchor, a, b, MAX_PLAN_ZOOM, this._navMargin));
       return;
     }
     const p = this._pan;
@@ -1486,7 +1522,7 @@ export class FloorplanCard extends LitElement {
     if (p.mode === "orbit") {
       p.angle = orbitAngle(p.fromRot, dx, p.w);
     } else {
-      p.view = panBy(p.from, dx, dy, p.w, p.h);
+      p.view = panBy(p.from, dx, dy, p.w, p.h, MAX_PLAN_ZOOM, this._navMargin);
     }
     // Written once a frame: a full card render per pointermove would not keep
     // up on a phone. Committed on release.
@@ -1523,7 +1559,8 @@ export class FloorplanCard extends LitElement {
         if (this._pinchPts.size === 1) {
           // One finger is still down: it carries on as a single-finger drag,
           // which in the 3D view turns the house from the angle the pinch
-          // left it at — the same rule as a finger that never pinched.
+          // left it at — the same rule as a finger that never pinched — and
+          // in 2D moves the picture from where the pinch left it.
           const id = this._pinchPts.ids[0];
           const at = this._pinchPts.point(id);
           const r = plan.getBoundingClientRect();
@@ -1531,7 +1568,7 @@ export class FloorplanCard extends LitElement {
             this._pan = {
               id, x: at.x, y: at.y, from: v ?? this._shownZoom,
               w: r.width, h: r.height, plan, dragging: true,
-              mode: "orbit", fromRot: this._rotation.value,
+              mode: this._navigates3d ? "orbit" : "pan", fromRot: this._rotation.value,
             };
             this._panning = true;
           }
@@ -1600,12 +1637,12 @@ export class FloorplanCard extends LitElement {
 
   /** Safari's menu: there is none on a plan that navigates, and the press is a drag. */
   private readonly _onPlanContextMenu = (ev: Event): void => {
-    if (this._navigates3d) ev.preventDefault();
+    if (this._navigates) ev.preventDefault();
   };
 
   /** WebKit's own gesture events (Safari, macOS and iOS): a whole pinch in three events. */
   private readonly _onGestureStart = (ev: Event): void => {
-    if (!this._navigates3d) return;
+    if (!this._navigates) return;
     ev.preventDefault();
     const plan = ev.currentTarget as HTMLElement;
     const r = plan.getBoundingClientRect();
@@ -1624,14 +1661,14 @@ export class FloorplanCard extends LitElement {
 
   private readonly _onGestureChange = (ev: Event): void => {
     const anchor = this._pinchAnchor;
-    if (!this._navigates3d || !anchor) return;
+    if (!this._navigates || !anchor) return;
     ev.preventDefault();
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
     const g = ev as unknown as GestureLike;
     const sample = gestureSample(g, r);
     if (!sample) return;
     this._gestureUntil = Date.now() + GESTURE_TAIL_MS;
-    this._writeNav(pinchScaled(anchor, sample.factor, sample.x, sample.y, MAX_PLAN_ZOOM));
+    this._writeNav(pinchScaled(anchor, sample.factor, sample.x, sample.y, MAX_PLAN_ZOOM, this._navMargin));
   };
 
   private readonly _onGestureEnd = (ev: Event): void => {
@@ -1659,17 +1696,18 @@ export class FloorplanCard extends LitElement {
 
   /** A drawn image would otherwise start the browser's own drag-and-drop instead of a pan. */
   private readonly _onPlanDragStart = (ev: DragEvent): void => {
-    if (this._navigates3d || !isWholePlan(this._shownZoom)) ev.preventDefault();
+    if (this._navigates || !isWholePlan(this._shownZoom)) ev.preventDefault();
   };
 
   /**
    * Ctrl+wheel zooms about the cursor (a trackpad pinch arrives the same way).
-   * A plain wheel is left alone so the dashboard still scrolls — except in the
-   * 3D view with `navigation3d`, where it is the zoom, and is handed back to the
-   * dashboard the moment it changes nothing. Coalesced to one render a frame.
+   * A plain wheel is left alone so the dashboard still scrolls — except in a
+   * view that navigates (`navigation3d` or `navigation2d`), where it is the
+   * zoom, and is handed back to the dashboard the moment it changes nothing.
+   * Coalesced to one render a frame.
    */
   private readonly _onPlanWheel = (ev: WheelEvent): void => {
-    const nav = this._navigates3d;
+    const nav = this._navigates;
     if (!ev.ctrlKey && (!nav || !this._config)) return;
     if (!this._config?.zoomControls && !nav) return;
     // Safari 15+ may have already reported this pinch as a gesture event.
@@ -1678,9 +1716,9 @@ export class FloorplanCard extends LitElement {
     const sample = wheelSample(ev, r, nav);
     if (!sample) return;
     const from = this._wheelView ?? this._shownZoom;
-    const next = zoomAt(from, sample.factor, sample.x / r.width, sample.y / r.height, MAX_PLAN_ZOOM);
+    const next = zoomAt(from, sample.factor, sample.x / r.width, sample.y / r.height, MAX_PLAN_ZOOM, this._navMargin);
     // A plain wheel at the limit has nothing to do, so it is left to the
-    // dashboard: otherwise a full-width 3D plan would trap the page scroll.
+    // dashboard: otherwise a full-width plan would trap the page scroll.
     if (!ev.ctrlKey && sameView(next, from)) return;
     ev.preventDefault();
     this._wheelView = next;
@@ -3710,11 +3748,14 @@ export class FloorplanCard extends LitElement {
     // everything below — the wrapper, the overlay's counter-scale, the
     // zoom-out button — reads this one value either way.
     const zoomControls = c.zoomControls === true;
-    // 3D navigation (`navigation3d`): the same view machinery, plus the
-    // gestures that reach it. Only in the standing view, which is the one that
-    // cannot be read at 1x and the only one that pays for `touch-action: none`.
+    // Navigation: `navigation3d` in the standing view, `navigation2d` in the
+    // flat one. Both reach the same view machinery; the difference is only
+    // which gestures it gets — a drag turns the house in 3D and moves the
+    // picture in 2D. A card with both on navigates whichever view is up.
     const navigates3d = c.navigation3d === true && iso;
-    const navigable = zoomControls || navigates3d;
+    const navigates2d = c.navigation2d === true && !iso;
+    const navigates = navigates3d || navigates2d;
+    const navigable = zoomControls || navigates;
     const zoom = navigable && this._viewZoom ? this._viewZoom : roomZoom;
     this._shownZoom = zoom;
     const pannable = navigable && !isWholePlan(zoom);
@@ -3769,13 +3810,15 @@ export class FloorplanCard extends LitElement {
                size containment leaves 100cqh with nothing to resolve against
                and the plan collapses to nothing. -->
           <div
-            class="plan ${scale === "plan" ? "scale-plan" : ""} ${lineArt ? "line-art" : ""} ${this._rotation.running ? "rotating" : ""} ${pannable ? "pannable" : ""} ${navigates3d ? "nav3d" : ""} ${this._panning ? "panning" : ""}"
+            class="plan ${scale === "plan" ? "scale-plan" : ""} ${lineArt ? "line-art" : ""} ${this._rotation.running ? "rotating" : ""} ${pannable ? "pannable" : ""} ${navigates3d ? "nav3d" : ""} ${navigates2d ? "nav2d" : ""} ${this._panning ? "panning" : ""}"
             tabindex=${focusRooms.length > 1 || navigable ? "0" : nothing}
             role=${focusRooms.length > 1 || navigable ? "group" : nothing}
             aria-label=${focusRooms.length > 1
         ? "Floor plan. Use the arrow keys to move between rooms, Escape to see the whole plan."
         : navigable
-          ? "Floor plan. Plus and minus zoom, drag to turn, right-drag or use two fingers to move around, Escape to see the whole plan."
+          ? navigates3d
+            ? "Floor plan. Plus and minus zoom, drag to turn, right-drag or use two fingers to move around, Escape to see the whole plan."
+            : "Floor plan. Plus and minus zoom, drag or use two fingers to move around, Escape to see the whole plan."
           : nothing}
             @keydown=${focusRooms.length > 1 ? this._onPlanKey : navigable ? this._onZoomKey : nothing}
             @pointerdown=${navigable ? this._onPanDown : nothing}
@@ -3784,11 +3827,11 @@ export class FloorplanCard extends LitElement {
             @pointercancel=${navigable ? this._onPanEnd : nothing}
             @click=${navigable ? this._onPanClick : nothing}
             @dragstart=${navigable ? this._onPlanDragStart : nothing}
-            @contextmenu=${navigates3d ? this._onPlanContextMenu : nothing}
+            @contextmenu=${navigates ? this._onPlanContextMenu : nothing}
             @wheel=${navigable ? this._onPlanWheel : nothing}
-            @gesturestart=${navigates3d ? this._onGestureStart : nothing}
-            @gesturechange=${navigates3d ? this._onGestureChange : nothing}
-            @gestureend=${navigates3d ? this._onGestureEnd : nothing}
+            @gesturestart=${navigates ? this._onGestureStart : nothing}
+            @gesturechange=${navigates ? this._onGestureChange : nothing}
+            @gestureend=${navigates ? this._onGestureEnd : nothing}
             style="aspect-ratio: ${dims.w} / ${dims.h};
                    width: min(100%, calc(100cqh * ${dims.w} / ${dims.h}));
                    --fp-plan-w: ${dims.w};
@@ -4576,19 +4619,22 @@ export class FloorplanCard extends LitElement {
     }
     .plan.panning { cursor: grabbing; }
     .plan.panning .plan-zoom { transition: none; }
-    /* 3D navigation (navigation3d). The gesture is claimed when the finger
-       lands — a browser decides then what the gesture means, so claiming it on
-       the second finger is too late — but only its sideways part: pan-y keeps
-       the page's own vertical scrolling, and leaving pinch out of the browser's
-       hands is what lets two fingers reach the card at all. Up or down on the
-       plan still scrolls the dashboard; across it moves the picture. */
-    .plan.nav3d {
+    /* Navigation (navigation3d in the 3D view, navigation2d in the flat one).
+       The gesture is claimed when the finger lands — a browser decides then
+       what the gesture means, so claiming it on the second finger is too late
+       — but only its sideways part: pan-y keeps the page's own vertical
+       scrolling, and leaving pinch out of the browser's hands is what lets two
+       fingers reach the card at all. Up or down on the plan still scrolls the
+       dashboard; across it turns the house (3D) or moves the picture (2D). */
+    .plan.nav3d,
+    .plan.nav2d {
       touch-action: pan-y;
       user-select: none;
       -webkit-user-select: none;
       cursor: grab;
     }
-    .plan.nav3d.panning { cursor: grabbing; }
+    .plan.nav3d.panning,
+    .plan.nav2d.panning { cursor: grabbing; }
     /* Hero props (P1). The canvas covers the plan box inside .plan-zoom, so it
        inherits the pan, the zoom and the viewer's turn from the transform the
        card already writes; pointer-events none keeps every tap, hold and

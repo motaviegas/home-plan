@@ -13,7 +13,7 @@ import {
   sameView,
   wheelSample,
 } from "./plan-gestures";
-import { MAX_PLAN_ZOOM, ZOOM_STEP } from "./plan-zoom";
+import { MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT, ZOOM_STEP } from "./plan-zoom";
 import { IDENTITY_ZOOM, type AreaZoomTransform } from "./render";
 
 /** The plan point (percent of the plan) shown at fraction f of the box. */
@@ -95,10 +95,18 @@ describe("pinchScaled", () => {
   });
 
   it("cannot move a 1x view: the whole plan already fills the frame", () => {
-    // The clamp is `clampView`'s, so the picture's edge never comes inside the
-    // frame. At 1x that leaves no room at all, which is the point.
+    // Without a margin the clamp is `clampView`'s, so the picture's edge never
+    // comes inside the frame. At 1x that leaves no room at all, which is what
+    // `zoomControls` keeps.
     const v = pinchScaled(anchor, 1, anchor.x + 40, anchor.y + 20);
     expect(v).toEqual(IDENTITY_ZOOM);
+  });
+
+  it("moves a 1x view under the navigation margin", () => {
+    const v = pinchScaled(anchor, 1, anchor.x + 40, anchor.y + 20, MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT);
+    expect(v.scale).toBe(1);
+    expect(v.txPercent).toBeCloseTo((40 / box.width) * 100);
+    expect(v.tyPercent).toBeCloseTo((20 / box.height) * 100);
   });
 });
 

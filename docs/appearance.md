@@ -1079,8 +1079,8 @@ navigation3d: true
 - **Drag with the left mouse button, or with one finger, to turn the house** around its
   centre. A drag across the plan is one full turn, and it works at any zoom, from the
   whole plan.
-- **Right-drag**, or **two fingers moving together**, moves the picture while zoomed;
-  the right button opens no menu here.
+- **Right-drag**, or **two fingers moving together**, moves the picture at any zoom,
+  also from 1×; the right button opens no menu here.
 - **The mouse wheel** zooms about the cursor, with no key to hold. **Two fingers** pinch
   to zoom about the point between them, and move the picture at the same time.
 - **+ / −** appear too, and **Escape** returns to the whole plan at the angle it is
@@ -1088,10 +1088,10 @@ navigation3d: true
   toggles.
 
 The house turns all the way round, and its frame is sized for every angle, so the scale
-stays steady while it turns. Moving stops where the zoomed plan's move has always
-stopped: at the plan's own edge. The picture is never pushed far enough to leave a band
-of empty card, and at 1× that limit is zero — the whole plan already fills the frame —
-so the picture can be moved from the first zoom step, not before.
+stays steady while it turns. The move is free like a 3D viewer's: the picture can be
+dragged at any zoom, from 1×, and stands off-centre as far as half a card past the
+plan's own edge (`NAVIGATION_MARGIN_PCT` in `src/plan-zoom.ts`). No more empty card than
+that: the margin is the same on every side, at every zoom.
 
 The camera still looks at the house from one fixed isometric elevation: a drag turns it
 around, not up and down. A tilt would need a new renderer, not a gesture.
@@ -1103,11 +1103,33 @@ Two limits, both deliberate:
   swipe across it turns the house, and two fingers pinch or move. A browser decides what
   a gesture means when the finger lands, so a diagonal swipe belongs to the page — and
   that is why this is an option and not a default.
-- **It does nothing in the 2D view**, which reads at 1× and keeps the dashboard's own
-  scrolling.
+- **It does nothing in the 2D view.** The flat view has its own option, `navigation2d`.
 
 On the phone apps, keep *Pinch to zoom* in the app's own settings **off** (the default):
 when it is on, the app zooms the whole page and the card may never see the gesture.
+
+## Navigating the 2D plan
+
+Turn on `navigation2d` to navigate the flat view with the same hand:
+
+```yaml
+navigation2d: true
+```
+
+- **Two fingers** pinch to zoom about the point between them and move the picture at
+  the same time. One finger drags.
+- **Either mouse button** drags the picture at any zoom, also from 1×; the right button
+  opens no menu here.
+- **The mouse wheel** zooms about the cursor, with no key to hold.
+- **+ / −** appear too, and **Escape** returns to the whole plan. A press that does not
+  move is still a tap: a room opens, a device toggles.
+
+The move is free at any zoom, up to half a card past the plan's own edge — the same
+margin `navigation3d` gives the 3D view. Like `navigation3d`, it claims only the sideways
+part of a touch gesture (`touch-action: pan-y`): a swipe up or down on the plan still
+scrolls the dashboard, a swipe across it moves the picture, and two fingers pinch or
+move. It does nothing in the 3D view, which has `navigation3d`. A card can carry both
+options, and then whichever view is on screen navigates.
 
 ## Styling hooks (card-mod)
 

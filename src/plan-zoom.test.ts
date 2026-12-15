@@ -3,6 +3,7 @@ import {
   clampView,
   isWholePlan,
   MAX_PLAN_ZOOM,
+  NAVIGATION_MARGIN_PCT,
   panBy,
   pastPanThreshold,
   stepZoom,
@@ -80,6 +81,34 @@ describe("clampView", () => {
   it("never lets a non-finite value through to the style", () => {
     expect(clampView({ scale: NaN, txPercent: 0, tyPercent: 0 })).toEqual(IDENTITY_ZOOM);
     expect(clampView({ scale: 2, txPercent: Infinity, tyPercent: 0 })).toEqual(IDENTITY_ZOOM);
+  });
+});
+
+describe("the navigation margin", () => {
+  it("moves a whole plan, up to the margin past its edge", () => {
+    expect(panBy(IDENTITY_ZOOM, 100_000, -100_000, 400, 300, MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT)).toEqual({
+      scale: 1,
+      txPercent: NAVIGATION_MARGIN_PCT,
+      tyPercent: -NAVIGATION_MARGIN_PCT,
+    });
+    // A moved 1x view is no longer the whole plan: Escape and the zoom-out
+    // button have something to return from.
+    expect(isWholePlan({ scale: 1, txPercent: 20, tyPercent: 0 })).toBe(false);
+    expect(isWholePlan(IDENTITY_ZOOM)).toBe(true);
+  });
+
+  it("widens the pan by the margin at any zoom, never more", () => {
+    const v = panBy({ scale: 2, txPercent: 0, tyPercent: -100 }, 100_000, 100_000, 400, 300, MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT);
+    expect(v).toEqual({ scale: 2, txPercent: NAVIGATION_MARGIN_PCT, tyPercent: NAVIGATION_MARGIN_PCT });
+  });
+
+  it("is zero unless asked for, so zoomControls keeps its edge", () => {
+    expect(panBy(IDENTITY_ZOOM, 50, 50, 400, 300)).toEqual(IDENTITY_ZOOM);
+    expect(panBy({ scale: 2, txPercent: -50, tyPercent: -50 }, 10_000, 10_000, 400, 300)).toEqual({
+      scale: 2,
+      txPercent: 0,
+      tyPercent: 0,
+    });
   });
 });
 

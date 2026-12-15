@@ -20,6 +20,14 @@ export const ZOOM_STEP = 1.5;
 /** The closest the free zoom goes: the same ceiling a room's own zoom has. */
 export const MAX_PLAN_ZOOM = MAX_AREA_ZOOM;
 /**
+ * How far (percent of the box) navigation lets the picture move past its own
+ * edge, on any side and at any zoom. 50 puts the plan's centre at the box's own
+ * edge at most — half a card of empty space, which is what lets a 3D viewer (or
+ * a 2D pinch) move the picture from 1x, when the whole plan already fills the
+ * frame. Only navigation asks for it; `zoomControls` keeps the zero margin.
+ */
+export const NAVIGATION_MARGIN_PCT = 50;
+/**
  * How far (px) a pointer may wander before the press stops being a tap and
  * becomes a pan. Below it, the press reaches the device or room underneath
  * exactly as it does on an unzoomed plan.
@@ -28,24 +36,41 @@ export const PAN_THRESHOLD_PX = 6;
 /** Treat a scale this close to 1 as the whole plan, so float drift cannot leave a 1.0000001 zoom with a live zoom-out button. */
 const WHOLE_PLAN_EPSILON = 1e-3;
 
-/** True when the view shows the whole plan (nothing to pan, nothing to zoom out of). */
+/**
+ * True when the view shows the whole plan: at 1x with nothing moved (nothing
+ * to pan, nothing to zoom out of). Under the navigation margin a 1x view can
+ * be moved, and it is then no longer the whole plan — Escape, the zoom-out
+ * button and `_setViewZoom` all read this one test.
+ */
 export function isWholePlan(v: AreaZoomTransform): boolean {
-  return !(v.scale > 1 + WHOLE_PLAN_EPSILON);
+  return (
+    !(v.scale > 1 + WHOLE_PLAN_EPSILON) &&
+    Math.abs(v.txPercent) < WHOLE_PLAN_EPSILON &&
+    Math.abs(v.tyPercent) < WHOLE_PLAN_EPSILON
+  );
 }
 
 /**
  * Clamp a view: the scale to 1..`max`, and the pan so the plan's own edge
  * never moves inside the visible box — the same rule zoom-to-room uses, so a
  * dragged plan stops where a room framed near that corner would. At the whole
- * plan the pan range collapses to exactly 0. A non-finite value anywhere
- * falls back to the whole plan rather than reaching the style sink.
+ * plan the pan range collapses to exactly 0, unless `margin` (percent of the
+ * box) widens it: with a margin the plan may move up to that far past its own
+ * edge, also at 1x, and `NAVIGATION_MARGIN_PCT` is the value navigation uses.
+ * A non-finite value anywhere falls back to the whole plan rather than
+ * reaching the style sink.
  */
-export function clampView(v: AreaZoomTransform, max = MAX_PLAN_ZOOM): AreaZoomTransform {
+export function clampView(
+  v: AreaZoomTransform,
+  max = MAX_PLAN_ZOOM,
+  margin = 0
+): AreaZoomTransform {
   if (![v.scale, v.txPercent, v.tyPercent, max].every(Number.isFinite)) return IDENTITY_ZOOM;
   const scale = Math.min(Math.max(1, max), Math.max(1, v.scale));
-  if (isWholePlan({ ...v, scale })) return IDENTITY_ZOOM;
-  const clamp = (t: number) => Math.min(0, Math.max(100 * (1 - scale), t));
-  return { scale, txPercent: clamp(v.txPercent), tyPercent: clamp(v.tyPercent) };
+  const m = Number.isFinite(margin) && margin > 0 ? margin : 0;
+  const clamp = (t: number) => Math.min(m, Math.max(100 * (1 - scale) - m, t));
+  const out = { scale, txPercent: clamp(v.txPercent), tyPercent: clamp(v.tyPercent) };
+  return isWholePlan(out) ? IDENTITY_ZOOM : out;
 }
 
 /**
@@ -58,27 +83,37 @@ export function zoomAt(
   factor: number,
   fx = 0.5,
   fy = 0.5,
-  max = MAX_PLAN_ZOOM
+  max = MAX_PLAN_ZOOM,
+  margin = 0
 ): AreaZoomTransform {
-  if (!Number.isFinite(factor) || factor <= 0) return clampView(v, max);
-  const from = clampView(v, max);
+  if (!Number.isFinite(factor) || factor <= 0) return clampView(v, max, margin);
+  const from = clampView(v, max, margin);
   const scale = Math.min(Math.max(1, max), Math.max(1, from.scale * factor));
   // The plan point under (fx, fy), in percent of the plan, before the change...
   const px = (fx * 100 - from.txPercent) / from.scale;
   const py = (fy * 100 - from.tyPercent) / from.scale;
   // ...and the translate that puts it back under (fx, fy) after it.
-  return clampView({ scale, txPercent: fx * 100 - scale * px, tyPercent: fy * 100 - scale * py }, max);
+  return clampView({ scale, txPercent: fx * 100 - scale * px, tyPercent: fy * 100 - scale * py }, max, margin);
 }
 
 /** One press of "+" (`1`) or "−" (`-1`), about the centre of the view. */
-export function stepZoom(v: AreaZoomTransform, dir: 1 | -1, max = MAX_PLAN_ZOOM): AreaZoomTransform {
-  return zoomAt(v, dir > 0 ? ZOOM_STEP : 1 / ZOOM_STEP, 0.5, 0.5, max);
+export function stepZoom(
+  v: AreaZoomTransform,
+  dir: 1 | -1,
+  max = MAX_PLAN_ZOOM,
+  margin = 0
+): AreaZoomTransform {
+  return zoomAt(v, dir > 0 ? ZOOM_STEP : 1 / ZOOM_STEP, 0.5, 0.5, max, margin);
 }
 
 /**
  * Move the view by a pointer delta in screen pixels, measured against the
  * visible plan box (`boxW` × `boxH`, the untransformed `.plan`). The plan
  * follows the pointer: dragging right shows more of the left of the plan.
+ *
+ * The clamp is `clampView`'s, so at the whole plan the move is zero unless
+ * `margin` is given (navigation); then even a 1x picture moves, up to the
+ * margin past its edge.
  */
 export function panBy(
   v: AreaZoomTransform,
@@ -86,12 +121,14 @@ export function panBy(
   dyPx: number,
   boxW: number,
   boxH: number,
-  max = MAX_PLAN_ZOOM
+  max = MAX_PLAN_ZOOM,
+  margin = 0
 ): AreaZoomTransform {
-  if (!(boxW > 0 && boxH > 0) || isWholePlan(v)) return clampView(v, max);
+  if (!(boxW > 0 && boxH > 0)) return clampView(v, max, margin);
   return clampView(
     { scale: v.scale, txPercent: v.txPercent + (dxPx / boxW) * 100, tyPercent: v.tyPercent + (dyPx / boxH) * 100 },
-    max
+    max,
+    margin
   );
 }
 
