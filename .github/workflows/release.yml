@@ -1,8 +1,9 @@
 name: Release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - "v*"
 
 permissions:
   contents: write
@@ -11,6 +12,11 @@ permissions:
 # (Node 20 action runtime is deprecated).
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+# One publisher per tag: never two runs uploading to the same release at once.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -28,15 +34,43 @@ jobs:
 
       # The banner prints package.json's version, so take it from the tag
       # (v3.2.0 -> 3.2.0). Only the build sees this; nothing is committed.
-      - name: Set version from release tag
+      - name: Set version from tag
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.ref_name }}
         run: npm version --no-git-tag-version --allow-same-version "${TAG#v}"
 
       - name: Build
         run: npm run build
 
-      - name: Attach bundle to release
-        uses: softprops/action-gh-release@v2
+      # The release body is the matching CHANGELOG section.
+      - name: Read release notes from CHANGELOG
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          awk -v v="$version" '
+            $0 == "## " v { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+
+      # Draft first. The release is published only after both bundle assets are
+      # uploaded, so HACS (which validates the latest published release) never
+      # sees a release without its files. It also keeps a failed build from
+      # publishing an incomplete release.
+      - name: Create draft release with both bundles
+        uses: softprops/action-gh-release@v3
         with:
-          files: dist/home-plan-card.js
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          body_path: release-notes.md
+          draft: true
+          files: |
+            dist/home-plan-card.js
+            dist/home-plan-webgl.js
+          fail_on_unmatched_files: true
+
+      - name: Publish the release once both bundles are attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${GITHUB_REF_NAME}" --draft=false --latest

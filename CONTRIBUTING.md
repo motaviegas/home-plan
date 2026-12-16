@@ -12,8 +12,11 @@ npm run test:browser  # editor gesture tests, in headless Chromium
 npm run ha            # a real Home Assistant in Docker — see docker/README.md
 ```
 
-Releases are built and attached automatically by GitHub Actions when a GitHub
-release is published.
+Releases are built and attached automatically by GitHub Actions when a version
+tag (`v*`) is pushed. The workflow creates a draft release, uploads
+`home-plan-card.js` and `home-plan-webgl.js`, and publishes it only after both
+assets are attached — HACS validates the latest published release, so a release
+must never be visible without its files.
 
 The rest of this file covers the two things that are easy to get wrong: which
 test suite a change needs, and — first — which TypeScript project a new file
