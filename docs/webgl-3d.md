@@ -32,12 +32,25 @@ one place this view differs from `navigation3d`, which keeps the page's scroll.
 ## What it draws
 
 - Room slabs, in their own colours.
-- Walls, with their thickness and height (railings included).
+- Walls, with their thickness and height (railings included), cut at their
+  doors and windows. Windows are lowered to their sill with a glass pane, and
+  door and window panels follow their open state.
 - Furniture, from each symbol's `model3d` parts, in its own colour.
+
+Colours are resolved from the live CSS (theme, skin and palette variables)
+before they reach three.js, so the WebGL view matches the SVG colours instead
+of inheriting the last room's tone.
+
+## Loading
+
+On first paint the plan and its device badges stay hidden behind a centred
+loading bar until the drawing is ready. The WebGL view waits for its extra
+chunk and first frame; the SVG view waits for the browser to paint the first
+update.
 
 ## What it does not draw yet
 
-- Openings (doors, windows, skylights, passages).
+- Skylights and roof windows.
 - Roofs.
 - The floor background image.
 - Daylight, moonlight and `line-art` (line art always uses the SVG view).

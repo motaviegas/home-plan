@@ -3,6 +3,21 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.15
+
+### WebGL matches the SVG view, and a loading bar hides the first paint
+
+- The WebGL 3D view now draws doors and windows cut into the walls, with glass
+  panes and opening panels, instead of solid walls.
+- Wall, furniture, opening and room colours are resolved from the live CSS
+  before reaching three.js. On phones this fixes the walls and objects turning
+  the same green (or another room's colour) because skin/theme `var()` colours
+  were not understood.
+- A centred loading bar now shows until the plan is ready. The plan and its
+  device badges stay hidden until the first paint (and, in WebGL, until its
+  extra file has loaded and the first frame is drawn), so switches and
+  temperature readers no longer float over an empty view.
+
 ## 0.0.14
 
 ### Tall 3D view on a phone held upright

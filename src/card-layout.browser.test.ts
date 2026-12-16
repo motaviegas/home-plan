@@ -124,6 +124,18 @@ describe("card layout", () => {
     expect(plan.height).toBeGreaterThan(plan.width);
   });
 
+  it("hides the plan behind a loading bar until the first paint", async () => {
+    const { root } = await mount();
+    const plan = root.querySelector(".plan")!;
+    expect(root.querySelector(".plan-loading-bar")).not.toBeNull();
+    expect(getComputedStyle(plan).opacity).toBe("0");
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))
+    );
+    expect(root.querySelector(".plan-loading-bar")).toBeNull();
+    expect(getComputedStyle(plan).opacity).toBe("1");
+  });
+
   it("gives the SVG 3D view a tall stage on a phone held upright", async () => {
     const before = { width: window.innerWidth, height: window.innerHeight };
     await page.viewport(390, 844);

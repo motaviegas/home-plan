@@ -206,7 +206,6 @@ import {
   normalizeProjection,
   normalizeWallHeight,
   normalizeWallOpacity,
-  wallStandingHeight,
   projectedCanvasSize,
   projectPlanPoint,
   projectPlanDirection,
@@ -433,6 +432,10 @@ export class FloorplanCard extends LitElement {
   /** This update only moves the camera: keep the scene and the SVG out of it. */
   private _orbitOnly = false;
   private _webglUnavailable = false;
+  /** Initial paint gate: true until the drawing (and WebGL layer, if any) is ready. */
+  @state() private _loading = true;
+  private _revealToken = 0;
+  private _revealFrame?: number;
   private _orbitDrag?: { id: number; x: number; y: number; mode: "rotate" | "pan"; moved: boolean };
   private readonly _orbitPts = new Map<number, { x: number; y: number }>();
   private _orbitPinch?: { distance: number; radius: number; mx: number; my: number };
@@ -826,6 +829,9 @@ export class FloorplanCard extends LitElement {
     this._syncAutoLabels();
     this._syncHeroLayer();
     this._syncWebglLayer();
+    // WebGL reveals itself once its first frame is drawn; every other view is
+    // ready once the browser has painted this update.
+    if (this._loading && !this._webglOn) this._scheduleReveal();
     if (changed.has("hass") || changed.has("_activeFloorId")) {
       this._syncHistoryServiceContext();
     }
@@ -1800,6 +1806,9 @@ export class FloorplanCard extends LitElement {
     this._dropWebgl();
     if (this._orbitFrame !== undefined) cancelAnimationFrame(this._orbitFrame);
     this._orbitFrame = undefined;
+    if (this._revealFrame !== undefined) cancelAnimationFrame(this._revealFrame);
+    this._revealFrame = undefined;
+    this._revealToken++;
     // Orientation subscription for the per-screen rotations (issue #237).
     // Folded in here rather than declared as a second `disconnectedCallback`:
     // a class may only have one, and the later declaration would silently
@@ -2057,59 +2066,151 @@ export class FloorplanCard extends LitElement {
   }
 
   /**
-   * The scene the WebGL layer draws: room slabs, walls and furniture, from the
-   * same floor the SVG draws. Openings, roofs and the floor image are not in
-   * it yet — see `docs/webgl-3d.md` for what the view does and does not show.
+   * The scene the WebGL layer draws: room slabs, walls with their doors and
+   * windows cut in, opening panels and furniture, from the same floor the SVG
+   * draws. Roofs and the floor image are still not in it — see
+   * `docs/webgl-3d.md` for what the view does and does not show.
+   *
+   * Every colour is resolved through a live computed style before it reaches
+   * three.js: the skin and theme tokens are CSS `var()` chains, which
+   * `THREE.Color` cannot parse (it kept the previous prism's colour, turning
+   * every wall and object into the last room's tone).
    */
   private _webglSceneFor(c: FloorplanCardConfig, active: Floor, renderHass: RenderHass | undefined): WebglScene {
     const prisms: WebglPrism[] = [];
     const wallHeight = normalizeWallHeight(c.wallHeight);
-    for (const a of active.areas ?? []) {
-      if (!a.points || a.points.length < 3) continue;
-      const tone = areaColor(a, a.entity ? renderHass?.states[a.entity]?.state : undefined) ??
-        cssColorOr(a.color, "#e9e9e9");
-      prisms.push({ corners: a.points.map((p) => [p.x, p.y] as [number, number]), z0: -2, z1: 0, color: tone });
+    const GLASS = "#8ec5ff";
+    const probe = typeof document !== "undefined" ? document.createElement("span") : undefined;
+    if (probe) {
+      probe.setAttribute("aria-hidden", "true");
+      probe.style.cssText = `position:absolute;visibility:hidden;width:0;height:0;pointer-events:none;${paletteStyle(c.palette)}`;
+      (this.renderRoot ?? this).append(probe);
     }
-    for (const w of active.walls) {
-      if (w.divider) continue;
-      const h = wallStandingHeight(w, wallHeight);
-      if (!(h > 0)) continue;
-      const thickness = Math.min(10, Math.max(1, w.thickness ?? WALL_THICKNESS));
-      prisms.push(segmentPrism(w.x1, w.y1, w.x2, w.y2, thickness, 0, h, SKIN_WALL));
-    }
-    const catalog = symbolCatalog(c.symbols);
-    for (const f of active.furniture) {
-      if (!isFurnitureVisible(f, this.hass)) continue;
-      const tone = furnitureColor(f, f.entity ? renderHass?.states[f.entity]?.state : undefined) ??
-        cssColorOr(f.color, FURNITURE_COLOR);
-      const model = catalog[f.type]?.model3d;
-      if (!model) {
-        prisms.push(boxPrism(f.x, f.y, f.w, f.h, f.angle ?? 0, 0, Math.max(4, Math.min(f.w, f.h) * 0.4), tone));
-        continue;
+    const seen = new Map<string, string>();
+    const resolve = (value: string, fallback: string): string => {
+      const hit = seen.get(value);
+      if (hit) return hit;
+      let out = fallback;
+      if (probe && typeof getComputedStyle === "function") {
+        probe.style.color = fallback;
+        probe.style.color = value;
+        const got = getComputedStyle(probe).color;
+        if (got && !got.includes("var(")) out = got;
       }
-      const bounds = furnitureModelBounds(f, model, catalog[f.type]?.elevation);
-      const s = Math.min(f.w / model.size.width, f.h / model.size.depth) || 1;
-      const rad = ((f.angle ?? 0) * Math.PI) / 180;
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
-      const ox = f.x - (model.size.width * s) / 2;
-      const oy = f.y - (model.size.depth * s) / 2;
-      for (const part of model.parts) {
-        const corners = part.base.map(([px, py]) => {
-          const lx = ox + px * s - f.x;
-          const ly = oy + py * s - f.y;
-          return [f.x + lx * cos - ly * sin, f.y + lx * sin + ly * cos] as [number, number];
-        });
-        prisms.push({
-          corners,
-          z0: bounds.bottom + part.z0 * s,
-          z1: bounds.bottom + part.z1 * s,
-          color: tone,
-          ...(part.glass ? { glass: true } : {}),
-        });
+      // Chromium can return `color(srgb r g b)` for colour functions such as
+      // color-mix(); three.js only understands rgb()/hex.
+      const srgb = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*[\d.]+)?\)$/i.exec(out);
+      if (srgb) {
+        const ch = (v: string) => Math.round(Math.max(0, Math.min(1, Number(v))) * 255);
+        out = `rgb(${ch(srgb[1]!)}, ${ch(srgb[2]!)}, ${ch(srgb[3]!)})`;
       }
+      seen.set(value, out);
+      return out;
+    };
+    try {
+      for (const a of active.areas ?? []) {
+        if (!a.points || a.points.length < 3) continue;
+        const raw = areaColor(a, a.entity ? renderHass?.states[a.entity]?.state : undefined) ??
+          cssColorOr(a.color, "#e9e9e9");
+        prisms.push({ corners: a.points.map((p) => [p.x, p.y] as [number, number]), z0: -2, z1: 0, color: resolve(raw, "#e9e9e9") });
+      }
+      const wallColor = resolve(SKIN_WALL, "#212121");
+      const mappedWalls = active.walls.filter((w) => !w.divider).map((w) => ({
+        id: w.id,
+        kind: w.kind,
+        height: w.height,
+        x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2,
+        thickness: wallThickness(w.thickness) * (isRailing(w) ? RAILING_WEIGHT : 1),
+      }));
+      const mappedOpenings = active.openings.map((o) => ({
+        x: o.x, y: o.y, length: o.length, angle: o.angle, type: o.type, sill: o.sill,
+      }));
+      const wallPieces = wallSolids(mappedWalls, mappedOpenings, wallHeight, true, active.isOutdoor === true);
+      for (const s of wallPieces) {
+        if (!(s.z1 > s.z0) || s.base.length < 2) continue;
+        if (s.kind === "glass") {
+          const [a, b] = s.base;
+          prisms.push(segmentPrism(a!.x, a!.y, b!.x, b!.y, 2, s.z0, s.z1, GLASS, true));
+        } else {
+          prisms.push({
+            corners: s.base.map((p) => [p.x, p.y] as [number, number]),
+            z0: s.z0, z1: s.z1, color: wallColor,
+          });
+        }
+      }
+      const identity = (x: number, y: number) => ({ x, y });
+      for (const o of active.openings) {
+        const h = openingWallHeight(o, active.walls, wallHeight);
+        const solids = openingSolids(o, this._travelling(o, this._openingStyle(o, renderHass)), identity, h);
+        for (const s of solids) {
+          if (s.kind === "opening-hit" || !(s.z1 > s.z0) || s.base.length < 2) continue;
+          const glazed = !!s.glazed;
+          const color = glazed ? GLASS : resolve(s.color ?? SKIN_WALL, "#212121");
+          if (s.base.length >= 3) {
+            prisms.push({
+              corners: s.base.map((p) => [p.x, p.y] as [number, number]),
+              z0: s.z0, z1: s.z1, color,
+              ...(glazed ? { glass: true } : {}),
+            });
+          } else {
+            const [a, b] = s.base;
+            prisms.push(segmentPrism(a!.x, a!.y, b!.x, b!.y, s.kind === "leaf" ? 2 : 1.5, s.z0, s.z1, color, glazed));
+          }
+        }
+      }
+      const catalog = symbolCatalog(c.symbols);
+      for (const f of active.furniture) {
+        if (!isFurnitureVisible(f, this.hass)) continue;
+        const raw = furnitureColor(f, f.entity ? renderHass?.states[f.entity]?.state : undefined) ??
+          cssColorOr(f.color, FURNITURE_COLOR);
+        const tone = resolve(raw, "#9e9e9e");
+        const model = catalog[f.type]?.model3d;
+        if (!model) {
+          prisms.push(boxPrism(f.x, f.y, f.w, f.h, f.angle ?? 0, 0, Math.max(4, Math.min(f.w, f.h) * 0.4), tone));
+          continue;
+        }
+        const bounds = furnitureModelBounds(f, model, catalog[f.type]?.elevation);
+        const s = Math.min(f.w / model.size.width, f.h / model.size.depth) || 1;
+        const rad = ((f.angle ?? 0) * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const ox = f.x - (model.size.width * s) / 2;
+        const oy = f.y - (model.size.depth * s) / 2;
+        for (const part of model.parts) {
+          const corners = part.base.map(([px, py]) => {
+            const lx = ox + px * s - f.x;
+            const ly = oy + py * s - f.y;
+            return [f.x + lx * cos - ly * sin, f.y + lx * sin + ly * cos] as [number, number];
+          });
+          prisms.push({
+            corners,
+            z0: bounds.bottom + part.z0 * s,
+            z1: bounds.bottom + part.z1 * s,
+            color: part.glass ? GLASS : tone,
+            ...(part.glass ? { glass: true } : {}),
+          });
+        }
+      }
+      const bg = resolve(cssColorOr(c.background, SKIN_PAPER), "#ffffff");
+      return { prisms, background: bg };
+    } finally {
+      probe?.remove();
     }
-    return { prisms, background: cssColorOr(c.background, SKIN_PAPER) };
+  }
+
+  /** Wait for two frames after the update so the first visible paint is complete. */
+  private _scheduleReveal(): void {
+    const token = ++this._revealToken;
+    if (this._revealFrame !== undefined) cancelAnimationFrame(this._revealFrame);
+    this._revealFrame = requestAnimationFrame(() => {
+      if (token !== this._revealToken) return;
+      this._revealFrame = requestAnimationFrame(() => {
+        if (token !== this._revealToken) return;
+        this._revealFrame = undefined;
+        this._loading = false;
+        this.requestUpdate();
+      });
+    });
   }
 
   /** Keep the WebGL layer in step with the camera and the scene of this render. */
@@ -2217,6 +2318,7 @@ export class FloorplanCard extends LitElement {
       this._webgl = mod.createWebglLayer(live, { scene, orbit, viewport });
       this._webglSceneRef = scene;
       this._webglSig = `${scene.prisms.length}|${scene.prisms.map((p) => p.color).join(",")}`;
+      this._scheduleReveal();
     } catch (err) {
       // No chunk, no context, or a scene the layer rejected: the SVG view is
       // already drawn underneath, so nothing is missing from the picture.
@@ -3880,6 +3982,7 @@ export class FloorplanCard extends LitElement {
     // WebGL 3D (`renderer: "webgl"`): the canvas is the plan box itself, so
     // the box keeps the plan's own ratio instead of the isometric canvas's.
     const webgl = this._webglOn;
+    const loading = this._loading || (webgl && !this._webgl);
     const dims = webgl ? { w: c.width, h: c.height } : projectedCanvasSize(frame);
     // An orbit frame only moves the camera. Rebuilding the scene for every
     // pointer move is what made the view feel slow: it is the same picture
@@ -4219,6 +4322,9 @@ export class FloorplanCard extends LitElement {
             class="stage press-${pressEffectOf(c)} offline-${offlineStyleOf(c)} ${webgl ? "webgl-stage" : ""} ${iso ? "iso-stage" : ""}"
             style="--fp-stage-ratio: ${dims.w} / ${dims.h};"
           >
+          ${loading
+        ? html`<div class="plan-loading" role="status" aria-label="Loading floor plan"><span class="plan-loading-bar"></span></div>`
+        : nothing}
           <!-- The plan box: exactly the canvas ratio, fitted inside whatever
                height the card was actually given, and centred there (closes
                #115). Sized off the container's height so it shrinks when the
@@ -4230,7 +4336,7 @@ export class FloorplanCard extends LitElement {
                size containment leaves 100cqh with nothing to resolve against
                and the plan collapses to nothing. -->
           <div
-            class="plan ${scale === "plan" ? "scale-plan" : ""} ${lineArt ? "line-art" : ""} ${this._rotation.running ? "rotating" : ""} ${pannable ? "pannable" : ""} ${navigates3d ? "nav3d" : ""} ${navigates2d ? "nav2d" : ""} ${webgl ? "webgl" : ""} ${this._panning ? "panning" : ""}"
+            class="plan ${scale === "plan" ? "scale-plan" : ""} ${lineArt ? "line-art" : ""} ${this._rotation.running ? "rotating" : ""} ${pannable ? "pannable" : ""} ${navigates3d ? "nav3d" : ""} ${navigates2d ? "nav2d" : ""} ${webgl ? "webgl" : ""} ${this._panning ? "panning" : ""} ${loading ? "loading" : ""}"
             tabindex=${focusRooms.length > 1 || navigable ? "0" : nothing}
             role=${focusRooms.length > 1 || navigable ? "group" : nothing}
             aria-label=${focusRooms.length > 1
@@ -4874,6 +4980,47 @@ export class FloorplanCard extends LitElement {
          positioned children, auto width collapses the plan to zero (#339). */
       width: 100%;
       height: auto;
+    }
+    /* Initial paint gate: nothing inside the drawing shows — not the plan,
+       not the device badges that would otherwise float over an empty box —
+       until the 3D view (and its WebGL layer, when used) is ready. Opacity
+       rather than visibility so the box keeps its layout and hit-testing. */
+    .plan.loading { opacity: 0; }
+    .plan-loading {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .plan-loading-bar {
+      position: relative;
+      display: block;
+      width: min(160px, 40%);
+      height: 4px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--divider-color, rgba(127, 127, 127, 0.25));
+    }
+    .plan-loading-bar::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 40%;
+      border-radius: inherit;
+      background: var(--primary-color, #03a9f4);
+      animation: fp-loading-slide 1.1s ease-in-out infinite;
+    }
+    @keyframes fp-loading-slide {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(350%); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .plan-loading-bar::after { animation: none; width: 100%; opacity: 0.6; }
     }
     /* 100cqh read 0 on this engine (issue #406): the same fit, from the
        stage's measured height. !important to beat the inline width. */
