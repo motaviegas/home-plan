@@ -47,11 +47,13 @@ one place this view differs from `navigation3d`, which keeps the page's scroll.
 ## Size
 
 The 3D view fills the box the card gives it instead of keeping the canvas ratio.
-On a phone held upright it is tall, not a 16:9 strip; the camera steps back to fit
-the plan across the narrow box, and steps back in when the box is wide. The card
-never grows taller than the screen (`100dvh - 112px` by default; override it with
-the `--fp-card-max-height` CSS variable), so the title row, the view controls and
-the drawing fit on screen. The SVG views keep the plan's own ratio.
+On a phone held upright the stage is tall, not a 16:9 strip: the WebGL camera
+steps back to fit the plan across the narrow box, and steps back in when the box
+is wide. The SVG isometric view gets the same tall stage and centres its drawing
+in it, so the 3D view looks right on a phone held upright too. The flat 2D view
+keeps the plan's own ratio. The card never grows taller than the screen
+(`100dvh - 112px` by default; override it with the `--fp-card-max-height` CSS
+variable), so the title row, the view controls and the drawing fit on screen.
 
 ## Why it is fast
 

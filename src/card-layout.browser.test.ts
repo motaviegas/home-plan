@@ -1,10 +1,12 @@
 /**
  * The card's top rows: the title and the floor buttons share one line, the
  * view controls get the row below it, and the drawing gets what is left,
- * never taller than the screen. The WebGL view fills its box instead of
- * keeping the canvas ratio (no more 16:9 strip on a phone held upright).
+ * never taller than the screen. The 3D view fills its box instead of keeping
+ * the canvas ratio (no more 16:9 strip on a phone held upright), for the WebGL
+ * renderer and the SVG isometric one.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { page } from "@vitest/browser/context";
 import "./floorplan-card";
 import type { FloorplanCard } from "./floorplan-card";
 import { emptyConfig, getFloors, type FloorplanCardConfig } from "./types";
@@ -120,5 +122,27 @@ describe("card layout", () => {
     expect(Math.abs(plan.width - stage.width)).toBeLessThan(1.5);
     expect(Math.abs(plan.height - stage.height)).toBeLessThan(1.5);
     expect(plan.height).toBeGreaterThan(plan.width);
+  });
+
+  it("gives the SVG 3D view a tall stage on a phone held upright", async () => {
+    const before = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(390, 844);
+    try {
+      const { root } = await mount({ width: 1600, height: 900, view: "3d" }, "width: 360px;");
+      const stageEl = root.querySelector(".stage")!;
+      const stage = stageEl.getBoundingClientRect();
+      const plan = root.querySelector(".plan")!.getBoundingClientRect();
+
+      expect(stageEl.classList.contains("iso-stage")).toBe(true);
+      expect(stageEl.classList.contains("webgl-stage")).toBe(false);
+      // Tall, not the canvas's 16:9 strip.
+      expect(stage.height).toBeGreaterThan(stage.width * 1.2);
+      // The whole drawing still fits, centred in the tall box.
+      expect(plan.width).toBeLessThanOrEqual(stage.width + 1);
+      expect(plan.height).toBeLessThanOrEqual(stage.height + 1);
+      expect(Math.abs((plan.top + plan.bottom) / 2 - (stage.top + stage.bottom) / 2)).toBeLessThanOrEqual(2);
+    } finally {
+      await page.viewport(before.width, before.height);
+    }
   });
 });

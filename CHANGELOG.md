@@ -3,6 +3,16 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.14
+
+### Tall 3D view on a phone held upright
+
+- The SVG 3D view now fills a tall stage on a portrait phone, like the WebGL
+  view already did, instead of shrinking to a 16:9 strip. The drawing stays
+  fitted and centred in the box.
+- The tall stage applies to portrait screens up to 900px wide, so tablets and
+  large phones get it too. The flat 2D view keeps the plan's own ratio.
+
 ## 0.0.13
 
 ### One top block: title, floor buttons and zoom controls

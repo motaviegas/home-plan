@@ -4216,7 +4216,7 @@ export class FloorplanCard extends LitElement {
             @click=${() => downloadLineArtSvg(c, active, targetRotation, effHass)}>Export SVG</button>
         </div>` : nothing}
           <div
-            class="stage press-${pressEffectOf(c)} offline-${offlineStyleOf(c)} ${webgl ? "webgl-stage" : ""}"
+            class="stage press-${pressEffectOf(c)} offline-${offlineStyleOf(c)} ${webgl ? "webgl-stage" : ""} ${iso ? "iso-stage" : ""}"
             style="--fp-stage-ratio: ${dims.w} / ${dims.h};"
           >
           <!-- The plan box: exactly the canvas ratio, fitted inside whatever
@@ -5093,12 +5093,14 @@ export class FloorplanCard extends LitElement {
        CSS transform is off because the camera owns the view. The whole
        gesture belongs to the card here: a 3D viewer that leaves the vertical
        swipe to the page cannot be tilted. */
-    /* WebGL fills its box. On a phone held upright, the canvas ratio would
-       leave a wide 16:9 strip; give the stage a tall box so the 3D view uses
-       the screen. In a fixed-height dashboard the stage still shrinks to the
-       slot it is given (flex, min-height 0). */
-    @media (orientation: portrait) and (max-width: 600px) {
-      .stage.webgl-stage {
+    /* The 3D view fills its box. On a phone held upright, the canvas ratio
+       would leave a wide 16:9 strip (the SVG isometric view always projects
+       to a wide strip, whatever the plan's own shape); give the stage a tall
+       box so the 3D view uses the screen. The plan stays fitted and centred
+       inside it, as the WebGL camera does. In a fixed-height dashboard the
+       stage still shrinks to the slot it is given (flex, min-height 0). */
+    @media (orientation: portrait) and (max-width: 900px) {
+      .stage.iso-stage {
         aspect-ratio: auto;
         height: min(calc(100vh - 190px), 140vw);
         height: min(calc(100dvh - 190px), 140vw);
