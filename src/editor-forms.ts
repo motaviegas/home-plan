@@ -3476,7 +3476,7 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         name: "navigation3d",
         label: "Navigate the 3D view",
         helper:
-          "Drag to turn the 3D house (left button or one finger); right-drag or two fingers move it at any zoom (the right one opens no menu); wheel or pinch zooms about the cursor. Adds the +/− buttons, lets the picture move up to half a card past its edge, and a swipe up or down still scrolls the page. Nothing happens in the 2D view",
+          "Drag moves the 3D picture in x and y with one finger or either mouse button; two fingers move it and pinch to zoom; wheel or two-finger scroll zooms. Adds the +/− buttons, lets the picture move up to half a card past its edge, and claims the whole touch gesture so one finger can also move vertically. Nothing happens in the 2D view",
         selector: { boolean: {} },
       },
       {

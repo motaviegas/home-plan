@@ -2561,28 +2561,25 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
   zoomControls?: boolean;
   /**
    * Navigation in the 3D view (`navigation3d`), like a 3D viewer: dragging with
-   * the left mouse button or one finger turns the house around its centre
-   * (across the card is one full turn), the right mouse button or two fingers
-   * move it while zoomed (the right button opens no menu), and the wheel or
-   * two fingers pinch to zoom about the cursor. `true` also adds the same +/−
-   * buttons as `zoomControls`. Off by default, and it does nothing in the 2D
-   * view: a plan that reads at 1x keeps the dashboard's scroll and its
-   * one-finger swipe.
+   * the left mouse button or one finger moves the picture in x and y along the
+   * pointer, the right mouse button or two fingers also move it (the right
+   * button opens no menu), two fingers pinch to zoom and move the picture, and
+   * the wheel zooms about the cursor. `true` also adds the same +/− buttons as
+   * `zoomControls`. Off by default, and it does nothing in the 2D view: a plan
+   * that reads at 1x keeps the dashboard's scroll and its one-finger swipe.
    *
-   * It claims `touch-action: pan-y`, not `none`: a browser decides what a touch
-   * gesture means when the finger lands, so the plan has to claim something up
-   * front — but only the sideways part. A swipe up or down on the plan still
-   * scrolls the dashboard, and two fingers still reach the card.
+   * It claims the whole touch gesture (`touch-action: none`), because a
+   * one-finger drag has to move the picture up and down as well as sideways.
+   * Two fingers still reach the card for pinch and move.
    *
    * The move is free like a 3D viewer's: the picture can be dragged at any
    * zoom, from 1x, up to half a card past the plan's own edge
-   * (`NAVIGATION_MARGIN_PCT`), so nothing is trapped in a corner. The turn has
-   * no limit: it works from 1x and reserves a frame that fits the house at
-   * every angle.
+   * (`NAVIGATION_MARGIN_PCT`), so nothing is trapped in a corner.
    *
-   * The camera still sees the house straight on from the isometric angle: the
-   * turn goes all the way round, the tilt does not exist yet. In the 2D view
-   * this option does nothing; `navigation2d` is its counterpart there.
+   * In the SVG view the camera keeps its fixed isometric elevation; turning
+   * the plan is done with the view controls, not a drag. In the WebGL renderer
+   * the same drag moves the orbit camera's target. In the 2D view this option
+   * does nothing; `navigation2d` is its counterpart there.
    */
   navigation3d?: boolean;
   /**

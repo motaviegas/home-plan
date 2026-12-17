@@ -3,6 +3,21 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.22
+
+### One-finger drag moves the picture in SVG 3D too
+
+- The SVG 3D view (`navigation3d`) still turned the house left/right on a
+  one-finger or left-button drag. Now the drag moves the picture in x and y
+  along the pointer, the same as the WebGL 3D view and the 2D navigation.
+- Right-drag and two fingers moving together still move the picture, and two
+  fingers pinch to zoom. After a pinch, the remaining finger keeps moving it.
+- The SVG 3D view claims the whole touch gesture (`touch-action: none`) so a
+  one-finger drag can also move vertically; `navigation2d` keeps `pan-y` for
+  page vertical scrolling.
+- Turning the SVG 3D plan stays available through the view controls' rotate
+  buttons.
+
 ## 0.0.21
 
 ### Natural 3D WebGL gestures

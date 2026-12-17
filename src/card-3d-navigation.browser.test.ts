@@ -10,8 +10,8 @@
  *
  * Touches are dispatched from the page, as the pan/zoom suite already does:
  * headless Chromium has no touchscreen to drive. A real phone is still needed
- * for two things — whether `touch-action: pan-y` leaves the scroll alone, and
- * whether WebKit's pointer cancellation arrives when it should. See
+ * for two things — how the browser treats the touch claim, and whether
+ * WebKit's pointer cancellation arrives when it should. See
  * pintch/platforms.md.
  */
 import { afterEach, describe, expect, it } from "vitest";
@@ -172,7 +172,7 @@ describe("the right button", () => {
     // the far side of the frame (100 * (1 - scale)).
     expect(after.tx).toBeLessThanOrEqual(0);
     expect(after.tx).toBeGreaterThanOrEqual(100 * (1 - after.scale));
-    // Moving the picture is not the left button's job in 3D: it stays at angle 0.
+    // Moving the picture does not turn the house: it stays at angle 0.
     expect(t.rotationAngle()).toBe(0);
   });
 
@@ -193,39 +193,41 @@ describe("the right button", () => {
   });
 });
 
-describe("turning the house", () => {
-  it("turns with the left button, at 1x, with no zoom needed", async () => {
+describe("dragging with one finger or the left button", () => {
+  it("moves the picture in x and y at 1x, with no zoom needed, and does not turn it", async () => {
     const t = await mount();
-    const r = t.plan().getBoundingClientRect();
     expect(t.rotation()).toBe("");
-    // A quarter of the plan's width is a quarter turn; dragging right turns
-    // clockwise, so the angle is positive.
-    await t.drag(r.width / 4, 0, 0);
-    expect(t.rotationAngle()).toBeCloseTo(90, 6);
-    expect(t.transform()).toEqual({ tx: 0, ty: 0, scale: 1 });
+    await t.drag(40, 30, 0);
+    const moved = t.transform();
+    expect(moved.tx).toBeGreaterThan(0);
+    expect(moved.ty).toBeGreaterThan(0);
+    expect(moved.scale).toBe(1);
+    expect(t.rotationAngle()).toBe(0);
   });
 
-  it("turns with one finger and keeps the angle after it lifts", async () => {
+  it("moves with one finger in x and y, and keeps the move after it lifts", async () => {
     const t = await mount();
     const r = t.plan().getBoundingClientRect();
+    const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
-    const x = r.left + r.width / 4;
-    expect(t.rotationAngle()).toBe(0);
-    t.pointer("pointerdown", 1, x, cy);
+    t.pointer("pointerdown", 1, cx, cy);
     await frame();
-    t.pointer("pointermove", 1, x + r.width / 4, cy);
+    t.pointer("pointermove", 1, cx + 60, cy + 40);
     await frame();
-    t.pointer("pointerup", 1, x + r.width / 4, cy);
+    t.pointer("pointerup", 1, cx + 60, cy + 40);
     await t.card.updateComplete;
     await frame();
-    expect(t.rotationAngle()).toBeCloseTo(90, 6);
-    // Committed, not just painted: the next render draws the same angle.
+    const moved = t.transform();
+    expect(moved.tx).toBeGreaterThan(0);
+    expect(moved.ty).toBeGreaterThan(0);
+    expect(t.rotationAngle()).toBe(0);
+    // Committed, not just painted: the next render draws the same view.
     t.card.requestUpdate();
     await t.card.updateComplete;
-    expect(t.rotationAngle()).toBeCloseTo(90, 6);
+    expect(t.transform()).toEqual(moved);
   });
 
-  it("turns instead of moving the picture, even when zoomed", async () => {
+  it("moves the picture instead of turning it, even when zoomed", async () => {
     const t = await mount();
     t.wheel(-1000);
     await frame();
@@ -233,8 +235,10 @@ describe("turning the house", () => {
     const before = t.transform();
     expect(before.scale).toBeGreaterThan(1);
     await t.drag(60, 0, 0);
-    expect(t.rotationAngle()).toBeGreaterThan(0);
-    expect(t.transform()).toEqual(before);
+    const after = t.transform();
+    expect(after.tx).not.toBe(before.tx);
+    expect(after.scale).toBe(before.scale);
+    expect(t.rotationAngle()).toBe(0);
   });
 
   it("does not press a device underneath, and a press that stays put still taps", async () => {
@@ -265,21 +269,22 @@ describe("turning the house", () => {
     lamp.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true, cancelable: true }));
     await new Promise((res) => setTimeout(res, 300));
     expect(calls).toEqual([]);
-    expect(t.rotationAngle()).toBeGreaterThan(0);
+    expect(t.transform().tx).toBeGreaterThan(0);
+    expect(t.rotationAngle()).toBe(0);
 
-    // A press that does not move is still a tap: no turn, the device fires.
+    // A press that does not move is still a tap: no move, the device fires.
     await userEvent.click(lamp);
     await t.card.updateComplete;
     expect(calls).toHaveLength(1);
   });
 
-  it("Escape puts the house back at its configured angle", async () => {
+  it("Escape puts the picture back at the fitted view", async () => {
     const t = await mount();
-    const w = t.plan().getBoundingClientRect().width;
-    await t.drag(w / 4, 0, 0);
-    expect(t.rotationAngle()).toBeCloseTo(90, 6);
+    await t.drag(60, 40, 0);
+    expect(t.transform().tx).not.toBe(0);
     t.plan().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await t.card.updateComplete;
+    expect(t.transform()).toEqual({ tx: 0, ty: 0, scale: 1 });
     expect(t.rotation()).toBe("");
   });
 });
@@ -346,15 +351,14 @@ describe("the buttons", () => {
 });
 
 describe("the touch claim", () => {
-  it("is the sideways part of the gesture only, so the page keeps its scroll", async () => {
+  it("claims the whole gesture in 3D, so one finger can move in x and y", async () => {
     const off = await mount({ navigation3d: undefined });
     expect(getComputedStyle(off.plan()).touchAction).toBe("auto");
     document.body.innerHTML = "";
     const on = await mount();
-    // Not "none": a swipe up or down on the plan must still scroll the
-    // dashboard. Claimed for as long as the view is up, because a browser
-    // decides what a gesture means when the finger lands.
-    expect(getComputedStyle(on.plan()).touchAction).toBe("pan-y");
+    // A one-finger drag must move the picture up and down as well as
+    // sideways, so the browser cannot keep the vertical part for scrolling.
+    expect(getComputedStyle(on.plan()).touchAction).toBe("none");
   });
 
   it("is not made in the 2D view", async () => {
