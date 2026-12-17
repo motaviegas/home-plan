@@ -2,7 +2,7 @@
 
 The card's 3D view has always been an isometric SVG drawing: crisp, cheap, and
 fixed at one elevation. `renderer: "webgl"` draws the same floor with three.js
-and a real orbit camera, so the house can be turned **and tilted**, moved and
+and a real orbit camera, so the house can be moved across the screen and
 zoomed like a 3D viewer.
 
 ```yaml
@@ -18,16 +18,17 @@ view by itself.
 
 | Gesture | Result |
 | --- | --- |
-| Drag (left button, or one finger) | Turns the house: across turns it, up and down tilts it |
-| Right-drag, or two fingers moving together | Moves the picture |
-| Wheel, or two fingers spreading | Zooms |
+| Drag (left button, or one finger) | Moves the picture in x and y with the pointer: the plan point under the finger stays under it |
+| Right-drag, or two fingers moving together | Also moves the picture |
+| Wheel, two-finger scroll without pressing, or two fingers spreading/closing | Zooms in and out about the view |
 | `+` / `−` | Zoom in steps (in the view controls row when shown, otherwise on the plan) |
 | `Escape` | Back to the fitted view |
 | Tap | A device toggles. A room does not open: the SVG that carries the room hit targets is not drawn in this view |
 
-The whole gesture belongs to the card here (`touch-action: none`), because a 3D
-viewer that leaves the vertical swipe to the page cannot be tilted. That is the
-one place this view differs from `navigation3d`, which keeps the page's scroll.
+The whole gesture belongs to the card here (`touch-action: none`), because a
+one-finger drag has to move the picture up and down as well as sideways. That is
+the one place this view differs from `navigation3d`, which keeps the page's
+scroll.
 
 ## What it draws
 

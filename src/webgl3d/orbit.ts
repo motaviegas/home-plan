@@ -13,10 +13,9 @@
  *
  * The camera looks at `target` from a sphere around it: `theta` is the azimuth
  * (0 = from the north of the plan), `phi` the elevation above the floor plane
- * (0 = level with it, π/2 = straight down), `radius` the distance. A drag turns
- * both angles, which is what gives the view the tilt the SVG isometric view
- * cannot have; the wheel and a pinch change `radius`; a right-drag or two
- * fingers move `target`.
+ * (0 = level with it, π/2 = straight down), `radius` the distance. A drag or
+ * two fingers move `target`; the wheel and a pinch change `radius`. The turn
+ * and tilt (`orbitRotate`) are camera state too, for a view that asks for them.
  */
 
 /** Vertical field of view, in degrees. Wide enough to read a room, narrow enough not to distort. */
@@ -126,12 +125,22 @@ function dot(a: [number, number, number], b: [number, number, number]): number {
  * Move the picture with the hand: a drag right shows more of the plan's left,
  * a drag down shows more of its top. The step is the world distance one screen
  * pixel covers at the target's depth, so the plan follows the pointer at any
- * zoom. `target` stays inside the plan plus half a plan of slack, so the house
- * cannot be lost off-screen.
+ * zoom. `viewH` is the canvas height in CSS pixels — the box the pointer
+ * travels over — while `boxW`/`boxH` are the plan's own bounds, which keep
+ * `target` inside the plan plus half a plan of slack so the house cannot be
+ * lost off-screen. Passing the plan height as `viewH` (the default) keeps the
+ * old callers working when plan units and screen pixels are the same.
  */
-export function orbitPan(s: OrbitState, dxPx: number, dyPx: number, boxW: number, boxH: number): OrbitState {
-  if (!(boxW > 0 && boxH > 0) || !Number.isFinite(dxPx) || !Number.isFinite(dyPx)) return s;
-  const k = (2 * Math.tan((ORBIT_FOV / 2) * Math.PI / 180) * s.radius) / boxH;
+export function orbitPan(
+  s: OrbitState,
+  dxPx: number,
+  dyPx: number,
+  boxW: number,
+  boxH: number,
+  viewH = boxH
+): OrbitState {
+  if (!(boxW > 0 && boxH > 0) || !(viewH > 0) || !Number.isFinite(dxPx) || !Number.isFinite(dyPx)) return s;
+  const k = (2 * Math.tan((ORBIT_FOV / 2) * Math.PI / 180) * s.radius) / viewH;
   const { right, up } = orbitBasis(s);
   const tx = s.target.x - (right[0] * dxPx - up[0] * dyPx) * k;
   const ty = s.target.y - (-right[1] * dxPx + up[1] * dyPx) * k;

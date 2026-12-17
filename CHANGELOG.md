@@ -3,6 +3,20 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.21
+
+### Natural 3D WebGL gestures
+
+- A one-finger drag (or a left-button drag) now moves the WebGL picture in x
+  and y along the pointer, at one screen pixel per pixel dragged, instead of
+  turning and tilting the camera.
+- Right-drag and two fingers moving together keep moving the picture; two
+  fingers spreading or closing pinch-zoom it and leave one remaining finger
+  dragging on without a freeze.
+- Wheel up and trackpad pinch spreading zoom in (the same direction as the SVG
+  view), and Safari's own trackpad pinch now zooms the WebGL camera too.
+- A drag no longer triggers the device under it on release.
+
 ## 0.0.20
 
 ### Typecheck fix for the hidden-card WebGL test

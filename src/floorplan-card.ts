@@ -235,7 +235,7 @@ import { RotationTween } from "./rotation";
 import { focusOrder, normalizeRoomFocus, stepFocus } from "./room-focus";
 import { clampView, isWholePlan, MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT, panBy, pastPanThreshold, stepZoom, zoomAt } from "./plan-zoom";
 import { clearPlanView, packOrbit, planViewKey, readPlanView, unpackOrbit, writePlanView, type PlanViewMemory } from "./view-memory";
-import { orbitDirection, orbitFit, orbitPan, orbitProject, orbitRotate, orbitZoom, type OrbitState } from "./webgl3d/orbit";
+import { orbitDirection, orbitFit, orbitPan, orbitProject, orbitZoom, type OrbitState } from "./webgl3d/orbit";
 import { boxPrism, segmentPrism, type WebglPrism, type WebglScene } from "./webgl3d/scene";
 import type { WebglLayerHandle } from "./webgl3d/layer";
 // Types only. The hero layer itself is a separate chunk and must never be
@@ -444,9 +444,11 @@ export class FloorplanCard extends LitElement {
   private _viewRestored = false;
   private _rememberTimer?: ReturnType<typeof setTimeout>;
   private _webglRedrawFrame?: number;
-  private _orbitDrag?: { id: number; x: number; y: number; mode: "rotate" | "pan"; moved: boolean };
+  private _orbitDrag?: { id: number; x: number; y: number; moved: boolean };
   private readonly _orbitPts = new Map<number, { x: number; y: number }>();
   private _orbitPinch?: { distance: number; radius: number; mx: number; my: number };
+  /** Camera radius when a Safari trackpad pinch started. */
+  private _orbitGestureRadius?: number;
   private _orbitFrame?: number;
   /** Where the current pinch started: the view, the fingers and the box. */
   private _pinchAnchor?: PinchAnchor;
@@ -1832,6 +1834,7 @@ export class FloorplanCard extends LitElement {
     if (this._wheelIdle) clearTimeout(this._wheelIdle);
     this._wheelIdle = undefined;
     this._clearPinch();
+    this._orbitGestureRadius = undefined;
     this._dropHero();
     this._dropWebgl();
     if (this._orbitFrame !== undefined) cancelAnimationFrame(this._orbitFrame);
@@ -2472,9 +2475,10 @@ export class FloorplanCard extends LitElement {
     this._webglBox = undefined;
   }
 
-  /** A drag turns the house (both angles); the right button or two fingers move it. */
+  /** A drag moves the picture along the finger; two fingers pinch to zoom and move it. */
   private readonly _onOrbitDown = (ev: PointerEvent): void => {
     if (ev.pointerType === "mouse" && ev.button !== 0 && ev.button !== 2) return;
+    const plan = ev.currentTarget as HTMLElement;
     if (ev.pointerType === "touch") {
       this._orbitPts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (this._orbitPts.size === 2) {
@@ -2487,6 +2491,14 @@ export class FloorplanCard extends LitElement {
           my: (a.y + b.y) / 2,
         };
         this._orbitDrag = undefined;
+        // Capture both fingers so the pinch survives leaving the card.
+        for (const id of this._orbitPts.keys()) {
+          try {
+            plan.setPointerCapture(id);
+          } catch {
+            // A synthetic or already-released pointer: the pinch still works.
+          }
+        }
         return;
       }
     }
@@ -2495,7 +2507,6 @@ export class FloorplanCard extends LitElement {
       id: ev.pointerId,
       x: ev.clientX,
       y: ev.clientY,
-      mode: ev.pointerType === "mouse" && ev.button === 2 ? "pan" : "rotate",
       moved: false,
     };
     if (ev.pointerType === "mouse" && ev.button === 2) ev.preventDefault();
@@ -2504,6 +2515,11 @@ export class FloorplanCard extends LitElement {
   private readonly _onOrbitMove = (ev: PointerEvent): void => {
     if (this._orbitPts.has(ev.pointerId)) this._orbitPts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     const c = this._displayConfig();
+    const box = (ev.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+    // The drag distances are CSS pixels, while the plan bounds are canvas
+    // units: the camera step must divide by the box the finger actually
+    // travels over so the picture stays under the finger.
+    const viewH = box && box.height > 0 ? box.height : c.height;
     if (this._orbitPinch && this._orbitPts.size >= 2) {
       const [a, b] = [...this._orbitPts.values()];
       const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
@@ -2511,15 +2527,11 @@ export class FloorplanCard extends LitElement {
       let next = orbitZoom({ ...this._orbitFor(c), radius: this._orbitPinch.radius }, this._orbitPinch.distance / distance, fit.radius);
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
-      next = orbitPan(next, mx - this._orbitPinch.mx, my - this._orbitPinch.my, c.width, c.height);
+      next = orbitPan(next, mx - this._orbitPinch.mx, my - this._orbitPinch.my, c.width, c.height, viewH);
       this._orbitPinch.mx = mx;
       this._orbitPinch.my = my;
       this._orbit = next;
-      this._orbitFrame ??= requestAnimationFrame(() => {
-        this._orbitFrame = undefined;
-        this._orbitOnly = true;
-        this.requestUpdate();
-      });
+      this._scheduleOrbitUpdate();
       return;
     }
     const d = this._orbitDrag;
@@ -2527,41 +2539,99 @@ export class FloorplanCard extends LitElement {
     const dx = ev.clientX - d.x;
     const dy = ev.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
-    d.moved = true;
+    if (!d.moved) {
+      d.moved = true;
+      // Capture after the threshold so the click stays on a tap, and a drag
+      // that leaves the card still ends with its pointerup.
+      try {
+        (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+      } catch {
+        // A synthetic or already-released pointer: the drag still works.
+      }
+    }
     d.x = ev.clientX;
     d.y = ev.clientY;
     const s = this._orbitFor(c);
-    this._orbit = d.mode === "pan" ? orbitPan(s, dx, dy, c.width, c.height) : orbitRotate(s, dx, dy);
-    this._orbitFrame ??= requestAnimationFrame(() => {
-      this._orbitFrame = undefined;
-      this._orbitOnly = true;
-      this.requestUpdate();
-    });
+    this._orbit = orbitPan(s, dx, dy, c.width, c.height, viewH);
+    this._scheduleOrbitUpdate();
   };
 
   private readonly _onOrbitEnd = (ev: PointerEvent): void => {
-    this._orbitPts.delete(ev.pointerId);
+    const wasTouch = this._orbitPts.has(ev.pointerId);
+    const wasPinching = this._orbitPinch !== undefined;
+    if (wasTouch) this._orbitPts.delete(ev.pointerId);
     if (this._orbitPts.size < 2) this._orbitPinch = undefined;
-    if (this._orbitDrag?.id === ev.pointerId) this._orbitDrag = undefined;
+    const drag = this._orbitDrag;
+    if (drag?.id === ev.pointerId) this._orbitDrag = undefined;
+    if (wasPinching) {
+      if (ev.type === "pointerup") this._suppressClick();
+      // One finger still down: carry on as a drag from where it is, so the
+      // picture does not freeze until every finger lifts.
+      if (this._orbitPts.size === 1) {
+        const [id, at] = [...this._orbitPts.entries()][0]!;
+        this._orbitDrag = { id, x: at.x, y: at.y, moved: true };
+      }
+    } else if (drag?.moved && ev.type === "pointerup") {
+      this._suppressClick();
+    }
     this._scheduleRemember();
   };
 
   private readonly _onOrbitWheel = (ev: WheelEvent): void => {
+    // Safari 15+ may have already reported this pinch as a gesture event.
+    if (Date.now() < this._gestureUntil) return;
     const c = this._displayConfig();
     const fit = this._orbitFitFor(c);
     const s = this._orbitFor(c);
-    const next = orbitZoom(s, Math.exp(-ev.deltaY * 0.0015), fit.radius);
+    // Wheel up and a spreading pinch (negative deltaY) zoom in: a smaller
+    // camera radius, the same direction as the SVG view and the touch pinch.
+    const next = orbitZoom(s, Math.exp(ev.deltaY * 0.0015), fit.radius);
     // At the limits the wheel is left to the dashboard, as in the SVG view.
     if (next.radius === s.radius) return;
     ev.preventDefault();
     this._orbit = next;
     this._scheduleRemember();
+    this._scheduleOrbitUpdate();
+  };
+
+  /** Safari's own trackpad pinch (WebKit): an absolute scale, like the SVG gestures. */
+  private readonly _onOrbitGestureStart = (ev: Event): void => {
+    if (!this._webglOn) return;
+    ev.preventDefault();
+    const c = this._displayConfig();
+    this._orbitGestureRadius = this._orbitFor(c).radius;
+    this._gestureUntil = Date.now() + GESTURE_TAIL_MS;
+  };
+
+  private readonly _onOrbitGestureChange = (ev: Event): void => {
+    const start = this._orbitGestureRadius;
+    if (!this._webglOn || start === undefined) return;
+    ev.preventDefault();
+    const g = ev as unknown as GestureLike;
+    if (!Number.isFinite(g.scale) || g.scale <= 0) return;
+    const c = this._displayConfig();
+    const fit = this._orbitFitFor(c);
+    this._gestureUntil = Date.now() + GESTURE_TAIL_MS;
+    this._orbit = orbitZoom({ ...this._orbitFor(c), radius: start }, 1 / g.scale, fit.radius);
+    this._scheduleOrbitUpdate();
+  };
+
+  private readonly _onOrbitGestureEnd = (ev: Event): void => {
+    if (!this._webglOn || this._orbitGestureRadius === undefined) return;
+    ev.preventDefault();
+    this._orbitGestureRadius = undefined;
+    this._gestureUntil = Date.now() + GESTURE_TAIL_MS;
+    this._scheduleRemember();
+  };
+
+  /** Coalesce camera changes to one render per frame. */
+  private _scheduleOrbitUpdate(): void {
     this._orbitFrame ??= requestAnimationFrame(() => {
       this._orbitFrame = undefined;
       this._orbitOnly = true;
       this.requestUpdate();
     });
-  };
+  }
 
   private readonly _onOrbitKey = (ev: KeyboardEvent): boolean => {
     if (ev.key === "Escape") {
@@ -4579,7 +4649,9 @@ export class FloorplanCard extends LitElement {
         ? "Floor plan. Use the arrow keys to move between rooms, Escape to see the whole plan."
         : navigable
           ? navigates3d
-            ? "Floor plan. Plus and minus zoom, drag to turn, right-drag or use two fingers to move around, Escape to see the whole plan."
+            ? webgl
+              ? "Floor plan. Plus and minus zoom, drag to move around, pinch or use the wheel to zoom, Escape to reset the view."
+              : "Floor plan. Plus and minus zoom, drag to turn, right-drag or use two fingers to move around, Escape to see the whole plan."
             : "Floor plan. Plus and minus zoom, drag or use two fingers to move around, Escape to see the whole plan."
           : nothing}
             @keydown=${focusRooms.length > 1 ? this._onPlanKey : navigable ? this._onZoomKey : nothing}
@@ -4591,9 +4663,9 @@ export class FloorplanCard extends LitElement {
             @dragstart=${navigable ? this._onPlanDragStart : nothing}
             @contextmenu=${webgl || navigates ? this._onPlanContextMenu : nothing}
             @wheel=${webgl ? this._onOrbitWheel : navigable ? this._onPlanWheel : nothing}
-            @gesturestart=${navigates ? this._onGestureStart : nothing}
-            @gesturechange=${navigates ? this._onGestureChange : nothing}
-            @gestureend=${navigates ? this._onGestureEnd : nothing}
+            @gesturestart=${webgl ? this._onOrbitGestureStart : navigates ? this._onGestureStart : nothing}
+            @gesturechange=${webgl ? this._onOrbitGestureChange : navigates ? this._onGestureChange : nothing}
+            @gestureend=${webgl ? this._onOrbitGestureEnd : navigates ? this._onGestureEnd : nothing}
             style="aspect-ratio: ${webgl ? "auto" : `${dims.w} / ${dims.h}`};
                    width: ${webgl ? "100%" : `min(100%, calc(100cqh * ${dims.w} / ${dims.h}))`};
                    height: ${webgl ? "100%" : "auto"};

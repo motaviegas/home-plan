@@ -105,6 +105,22 @@ describe("orbitPan", () => {
   it("does nothing without a box", () => {
     expect(orbitPan(fit, 10, 10, 0, 0)).toBe(fit);
   });
+
+  it("follows the pointer one screen pixel per pixel on a box of any scale", () => {
+    const aspect = 800 / 400;
+    const s = orbitFit(1000, 600, 60, aspect);
+    const before = orbitProject(s, s.target.x, s.target.y, s.target.z, aspect)!;
+    const moved = orbitPan(s, 120, -80, 1000, 600, 400);
+    const after = orbitProject(moved, s.target.x, s.target.y, s.target.z, aspect)!;
+    expect((after.x - before.x) * 800).toBeCloseTo(120, 6);
+    expect((after.y - before.y) * 400).toBeCloseTo(-80, 6);
+  });
+
+  it("still clamps the target to the plan's bounds, not the box height", () => {
+    const far = orbitPan(fit, 1e6, 1e6, 1000, 600, 400);
+    expect(far.target.x).toBeLessThanOrEqual(1500);
+    expect(far.target.y).toBeLessThanOrEqual(900);
+  });
 });
 
 describe("orbitDirection", () => {
