@@ -3,6 +3,14 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.18
+
+### Editor workspace tests cover the Device tab
+
+- Updated the editor workspace browser tests for the furniture **Device** tab:
+  its field is included in the reachable set and keyboard navigation moves
+  from Properties to Device, then to Sensors.
+
 ## 0.0.17
 
 ### Furniture Device tab

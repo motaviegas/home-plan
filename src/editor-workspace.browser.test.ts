@@ -468,7 +468,7 @@ describe("responsive editor workspace", () => {
         seen.add(field.id);
       }
     }
-    expect(seen).toEqual(new Set(["field-type", "field-w", "field-h", "field-angle", "field-entity", "field-goToFloor"]));
+    expect(seen).toEqual(new Set(["field-type", "field-w", "field-h", "field-angle", "field-device", "field-entity", "field-goToFloor"]));
   });
 
   it("makes project settings reachable from the mobile plan", async () => {
@@ -611,6 +611,11 @@ describe("responsive editor workspace", () => {
     const properties = t.el("#object-category-properties");
     properties.focus();
     properties.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true }));
+    await settle(t.editor);
+    expect(t.root.activeElement).toBe(t.el("#object-category-device"));
+    expect(t.el("#object-settings-page").getAttribute("aria-labelledby")).toBe("object-category-device");
+    expect(t.root.querySelector("#field-device")).not.toBeNull();
+    t.el("#object-category-device").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true }));
     await settle(t.editor);
     expect(t.root.activeElement).toBe(t.el("#object-category-sensor"));
     expect(t.el("#object-settings-page").getAttribute("aria-labelledby")).toBe("object-category-sensor");
