@@ -3,6 +3,18 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.19
+
+### WebGL starts when a hidden card gains a size
+
+- A WebGL card mounted with zero size (for example in a dashboard view that is
+  hidden at first) now watches its box and mounts the 3D layer as soon as the
+  box gets a size. Before, the loading bar stayed until a touch or drag forced
+  another render.
+- Returning to the tab also mounts a pending WebGL layer and finishes a pending
+  reveal, and a canvas replaced while the WebGL chunk was loading triggers a
+  new render instead of leaving the loading bar up.
+
 ## 0.0.18
 
 ### Editor workspace tests cover the Device tab

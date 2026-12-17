@@ -5,7 +5,7 @@
  * the canvas ratio (no more 16:9 strip on a phone held upright), for the WebGL
  * renderer and the SVG isometric one.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "@vitest/browser/context";
 import "./floorplan-card";
 import type { FloorplanCard } from "./floorplan-card";
@@ -144,6 +144,40 @@ describe("card layout", () => {
     if (plan.classList.contains("loading")) {
       expect(getComputedStyle(root.querySelector(".items")!).opacity).toBe("0");
     }
+  });
+
+  it("starts drawing the WebGL view when a hidden card becomes visible", async () => {
+    const { host, card, root } = await mount({
+      title: undefined, renderer: "webgl", view: "3d",
+    }, "width: 360px; display: none;");
+    // The real chunk is not served by the test runner: stand in a layer that
+    // records the viewport the card asks it to draw.
+    const draws: Array<[number, number]> = [];
+    (card as unknown as { _loadWebglLayer: () => Promise<unknown> })._loadWebglLayer = async () => ({
+      createWebglLayer: (canvas: HTMLCanvasElement, options: { viewport: { pxW: number; pxH: number; dpr: number } }) => {
+        draws.push([options.viewport.pxW, options.viewport.pxH]);
+        return {
+          setScene() {},
+          setCamera(_orbit: unknown, viewport: { pxW: number; pxH: number; dpr: number }) {
+            draws.push([viewport.pxW, viewport.pxH]);
+          },
+          pixelOf: () => null,
+          dispose() {},
+          info: { calls: 0, triangles: 0 },
+        };
+      },
+    });
+    expect(root.querySelector(".plan-loading-bar")).not.toBeNull();
+    expect(draws).toEqual([]);
+    host.style.display = "block";
+    // No touch or drag: the size observer alone must mount the layer and
+    // clear the loading bar.
+    await vi.waitFor(() => {
+      expect(root.querySelector(".plan-loading-bar")).toBeNull();
+      expect(draws.length).toBeGreaterThan(0);
+      expect(draws[0]![0]).toBeGreaterThan(0);
+      expect(draws[0]![1]).toBeGreaterThan(0);
+    }, { timeout: 3000 });
   });
 
   it("gives the SVG 3D view a tall stage on a phone held upright", async () => {

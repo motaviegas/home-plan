@@ -2315,8 +2315,13 @@ export class FloorplanCard extends LitElement {
   private readonly _onPageHide = (): void => this._rememberView();
 
   private readonly _onVisibilityChange = (): void => {
-    if (document.visibilityState === "hidden") this._rememberView();
-    else if (this._webglOn) this._scheduleWebglRedraw();
+    if (document.visibilityState === "hidden") {
+      this._rememberView();
+      return;
+    }
+    if (this._webglOn && !this._webgl) this._syncWebglLayer();
+    if (this._webglOn) this._scheduleWebglRedraw();
+    if (this._loading && (!this._webglOn || this._webgl)) this._scheduleReveal();
   };
 
   /** Keep the WebGL layer in step with the camera and the scene of this render. */
@@ -2327,10 +2332,13 @@ export class FloorplanCard extends LitElement {
       return;
     }
     const host = canvas.parentElement as HTMLElement | null;
+    // Watch the box even while it has no size: a card mounted inside a hidden
+    // dashboard view must start drawing when the view appears, not wait for
+    // the first touch to force a new render.
+    if (host) this._watchWebglBox(host);
     const pxW = host?.clientWidth ?? 0;
     const pxH = host?.clientHeight ?? 0;
     if (!(pxW > 0 && pxH > 0)) return;
-    if (host) this._watchWebglBox(host);
     const c = this._displayConfig();
     this._adaptWebglAspect(c, pxW / pxH);
     const viewport = { pxW, pxH, dpr: typeof window === "undefined" ? 1 : window.devicePixelRatio || 1 };
@@ -2397,6 +2405,11 @@ export class FloorplanCard extends LitElement {
     const pxW = host.clientWidth;
     const pxH = host.clientHeight;
     if (!(pxW > 0 && pxH > 0)) return;
+    // The box gained a size before the layer existed: mount it now.
+    if (!this._webgl) {
+      this._syncWebglLayer();
+      return;
+    }
     const c = this._displayConfig();
     if (!this._adaptWebglAspect(c, pxW / pxH)) {
       const viewport = { pxW, pxH, dpr: typeof window === "undefined" ? 1 : window.devicePixelRatio || 1 };
@@ -2420,7 +2433,13 @@ export class FloorplanCard extends LitElement {
       }
       const mod = await this._loadWebglLayer();
       const live = this.renderRoot.querySelector<HTMLCanvasElement>("canvas.webgl-3d");
-      if (!live || live !== canvas || !this._webglOn) return;
+      if (!live || !this._webglOn) return;
+      // A re-render replaced the canvas while the chunk was loading: render
+      // again so the layer mounts on the canvas now in the DOM.
+      if (live !== canvas) {
+        this.requestUpdate();
+        return;
+      }
       this._webgl = mod.createWebglLayer(live, { scene, orbit, viewport });
       this._webglSceneRef = scene;
       this._webglSig = `${scene.prisms.length}|${scene.prisms.map((p) => p.color).join(",")}`;
