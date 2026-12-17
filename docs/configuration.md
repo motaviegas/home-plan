@@ -523,7 +523,7 @@ there reads `—`, the same as a device's label.
 
 ## Furniture
 
-`{ id, type, x, y, w, h, height3d?, angle?, hand?, color?, entity?, activeColor?, stateColor?, goToFloor?, tap_action?, hold_action?, double_tap_action?, showIcon?, locked?, visibility? }`
+`{ id, type, x, y, w, h, height3d?, angle?, hand?, color?, entity?, device?, icon?, iconSize?, showState?, showName?, name?, attribute?, labelSize?, labelPosition?, activeColor?, stateColor?, goToFloor?, tap_action?, hold_action?, double_tap_action?, showIcon?, locked?, visibility? }`
 
 `type` names a **symbol** — one of the built-in symbols (`table`, `sofa`, `bed`,
 `fridge`, `stairs`, …; the full set is [`furniture/`](../furniture), a file each), or one you
@@ -549,6 +549,16 @@ The editor's **+ Add** picker draws every symbol at its real size and is searcha
 Bind an **entity** and `stateColor` / `activeColor` recolor the whole diagram — a plant
 goes red when its soil sensor says it needs watering, a cabinet highlights while its
 contact sensor is open.
+
+**`device: true`** turns a piece into a device while keeping its drawing. The round
+control shows the entity's own state-aware icon (a TV's play/off glyph, a lamp's bulb)
+in the badge's state/active colours, with `icon` to override the glyph and `iconSize`
+(default `34`, in overlay units) to size the circle. `showState`, `showName`, `name`,
+`attribute`, `labelSize` and `labelPosition` add the device label line
+(`Name · state`). A tap runs the device default action when no `tap_action` is set:
+toggle for lights, switches, fans and `input_boolean`s, more-info for everything else
+(a TV opens more-info). With `showIcon: false` the drawing takes the tap instead and
+the label stays. The editor offers these options under **Device**.
 
 An **`awning`** or **`curtain`** bound to a `cover` entity is drawn at the cover's position
 (issue #196). Its `w × h` is the fully extended size: an awning at 100 % open, a curtain
@@ -935,7 +945,7 @@ label gets no Label group, and an opening with no shutter gets no Shutter group.
 | --- | --- |
 | Device | Identity · What it reads · Label · Badge · Color · Effects · Behaviour · Visibility |
 | Door / window / skylight / passage | Shape · What it reads · Sunlight · Shutter · Badge · Color · Behavior |
-| Furniture | Shape · What it reads · Behavior · Color |
+| Furniture | Shape · What it reads · Device · Behavior · Color |
 | Area | Identity · What it reads · Color · Behavior · Home Assistant area |
 | Tracker | Zone · Sensors · Marker |
 | Project | Project · Look · Floor · Floor image · View · Rotation · Size · Rooms · Sunlight · Night dimming · Devices · Symbols |

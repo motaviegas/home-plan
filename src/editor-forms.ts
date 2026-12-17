@@ -40,6 +40,7 @@ import {
   DEFAULT_ZOOMED_OVERLAY_SCALE,
   DEFAULT_GRID,
   DEFAULT_ITEM_SIZE,
+  FURNITURE_ICON_SIZE,
   DEFAULT_RIPPLE_SIZE,
   DEFAULT_GLOW_RADIUS,
   DEFAULT_STRIP_LENGTH,
@@ -2426,6 +2427,51 @@ export function furnitureForm(
         ),
         selector: areaScopedEntity(areaScope, f.entity),
       },
+      // Device mode: turn an appliance drawing into a device. The drawing stays
+      // the big picture; the round control gains the entity's own state-aware
+      // icon and the piece gains the device's default tap action and label.
+      {
+        name: "device",
+        label: "Act as a device",
+        helper: "Keep the drawing and gain a device control: entity icon, state label and default tap action",
+        selector: { boolean: {} },
+      },
+      ...(f.device === true
+        ? [
+            {
+              name: "icon",
+              label: "Icon",
+              helper: "Overrides the entity's own icon, which changes with its state",
+              selector: { icon: {} },
+            },
+            {
+              name: "iconSize",
+              label: "Icon size",
+              helper: "Diameter of the round control",
+              selector: { number: { min: 16, max: 96, mode: "slider", unit_of_measurement: "px" } },
+            },
+            {
+              name: "showState",
+              label: "Show state",
+              helper: "Show the entity state under the piece",
+              selector: { boolean: {} },
+            },
+            { name: "showName", label: "Show name", selector: { boolean: {} } },
+            { name: "name", label: "Name", helper: "Label name override", selector: { text: {} } },
+            {
+              name: "labelSize",
+              label: "Label size",
+              selector: { number: { min: 8, max: 40, mode: "slider", unit_of_measurement: "px" } },
+            },
+            {
+              name: "labelPosition",
+              label: "Label position",
+              selector: dropdown(
+                opt("below", "Below"), opt("above", "Above"), opt("left", "Left"), opt("right", "Right"),
+              ),
+            },
+          ]
+        : []),
       // Some covers report 100 % where the awning is rolled in (issue #410).
       ...(findSymbol(catalog, f.type)?.extend
         ? [
@@ -2498,6 +2544,14 @@ export function furnitureForm(
       elevationFrom: f.elevation?.from,
       angle: f.angle ?? 0,
       entity: f.entity ?? "",
+      device: f.device === true,
+      icon: f.icon ?? "",
+      iconSize: f.iconSize ?? FURNITURE_ICON_SIZE,
+      showState: f.showState === true,
+      showName: f.showName === true,
+      name: f.name ?? "",
+      labelSize: f.labelSize ?? DEFAULT_LABEL_SIZE,
+      labelPosition: f.labelPosition ?? "below",
       ...(findSymbol(catalog, f.type)?.extend ? { invert: f.invert ?? false } : {}),
       goToFloor: namedFloor !== undefined
         ? `floor:${namedFloor}`
@@ -2519,6 +2573,38 @@ export function furnitureForm(
       // On is the default, so only "off" is worth writing down; the reverse for invert.
       let p = "showIcon" in raw ? { ...raw, showIcon: raw.showIcon === false ? false : undefined } : raw;
       if ("invert" in p) p = { ...p, invert: p.invert === true ? true : undefined };
+      if ("device" in p) p = { ...p, device: p.device === true ? true : undefined };
+      if ("showState" in p) p = { ...p, showState: p.showState === true ? true : undefined };
+      if ("showName" in p) p = { ...p, showName: p.showName === true ? true : undefined };
+      if ("name" in p) {
+        const v = p.name;
+        p = { ...p, name: typeof v === "string" && v.trim() !== "" ? v : undefined };
+      }
+      if ("icon" in p) {
+        const v = p.icon;
+        p = { ...p, icon: typeof v === "string" && v.trim() !== "" ? v : undefined };
+      }
+      if ("iconSize" in p) {
+        const v = p.iconSize;
+        p = {
+          ...p,
+          iconSize: typeof v === "number" && Number.isFinite(v) && v !== FURNITURE_ICON_SIZE ? v : undefined,
+        };
+      }
+      if ("labelSize" in p) {
+        const v = p.labelSize;
+        p = {
+          ...p,
+          labelSize: typeof v === "number" && Number.isFinite(v) && v !== DEFAULT_LABEL_SIZE ? v : undefined,
+        };
+      }
+      if ("labelPosition" in p) {
+        const v = p.labelPosition;
+        p = {
+          ...p,
+          labelPosition: v === "above" || v === "left" || v === "right" || v === "auto" ? v : undefined,
+        };
+      }
       if ("visibility" in p) {
         const v = Array.isArray(p.visibility) && p.visibility.length > 0 ? p.visibility : undefined;
         p = { ...p, visibility: v };

@@ -15,6 +15,7 @@ import type {
   FloorText,
   Floor,
   Furniture,
+  ActionConfig,
   Area,
   OverlayScale,
   RenderHass,
@@ -232,7 +233,8 @@ import { renderViewControls, viewControlStyles } from "./view-controls";
 import { AmountTween, OPENING_TWEEN_MS, rafTweenFrames } from "./opening-tween";
 import { RotationTween } from "./rotation";
 import { focusOrder, normalizeRoomFocus, stepFocus } from "./room-focus";
-import { isWholePlan, MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT, panBy, pastPanThreshold, stepZoom, zoomAt } from "./plan-zoom";
+import { clampView, isWholePlan, MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT, panBy, pastPanThreshold, stepZoom, zoomAt } from "./plan-zoom";
+import { clearPlanView, packOrbit, planViewKey, readPlanView, unpackOrbit, writePlanView, type PlanViewMemory } from "./view-memory";
 import { orbitDirection, orbitFit, orbitPan, orbitProject, orbitRotate, orbitZoom, type OrbitState } from "./webgl3d/orbit";
 import { boxPrism, segmentPrism, type WebglPrism, type WebglScene } from "./webgl3d/scene";
 import type { WebglLayerHandle } from "./webgl3d/layer";
@@ -271,6 +273,7 @@ import {
 } from "./skins";
 import {
   actionForGesture,
+  defaultItemAction,
   executeAction,
   gestureDoesSomething,
   hasAction,
@@ -433,9 +436,14 @@ export class FloorplanCard extends LitElement {
   private _orbitOnly = false;
   private _webglUnavailable = false;
   /** Initial paint gate: true until the drawing (and WebGL layer, if any) is ready. */
-  @state() private _loading = true;
+  @state()   private _loading = true;
   private _revealToken = 0;
   private _revealFrame?: number;
+  /** localStorage key for this plan's remembered camera/turn/zoom. */
+  private _viewKey = "";
+  private _viewRestored = false;
+  private _rememberTimer?: ReturnType<typeof setTimeout>;
+  private _webglRedrawFrame?: number;
   private _orbitDrag?: { id: number; x: number; y: number; mode: "rotate" | "pan"; moved: boolean };
   private readonly _orbitPts = new Map<number, { x: number; y: number }>();
   private _orbitPinch?: { distance: number; radius: number; mx: number; my: number };
@@ -593,6 +601,8 @@ export class FloorplanCard extends LitElement {
       this.setConfig(pickerPreviewConfig(this._config));
       if (this.hass) this.hass = pickerPreviewHass(this.hass);
     }
+    if (typeof window !== "undefined") window.addEventListener("pagehide", this._onPageHide);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this._onVisibilityChange);
     this._syncMoonClock();
     this._syncTimeClock();
     // Subscribed unconditionally rather than only when an override is set:
@@ -698,6 +708,11 @@ export class FloorplanCard extends LitElement {
         this._activeFloorId = remembered;
       }
     }
+    this._viewKey = planViewKey(this._config);
+    if (!this._viewRestored) {
+      this._viewRestored = true;
+      this._restorePlanView();
+    }
     this._syncScreenMediaSubscriptions();
   }
 
@@ -733,6 +748,8 @@ export class FloorplanCard extends LitElement {
     this._rotation.jump(0);
     this._zoomedAreaId = undefined;
     this._viewZoom = undefined;
+    this._orbit = undefined;
+    clearPlanView(this._viewKey);
   }
 
   /**
@@ -1184,6 +1201,7 @@ export class FloorplanCard extends LitElement {
       // A turn is part of the view in the 3D view: Escape puts the house
       // back at the angle it is configured with, as it puts the zoom back.
       if (this._navigates && this._rotation.value !== 0) this._rotation.jump(0);
+      this._scheduleRemember();
       this._restartFocusTimer();
       return true;
     }
@@ -1198,12 +1216,16 @@ export class FloorplanCard extends LitElement {
   private _showWholePlan(): void {
     this._viewZoom = undefined;
     this._zoomedAreaId = undefined;
+    if (this._viewKey) this._scheduleRemember();
   }
 
   /** Commit a free view; a view that is back at the whole plan is the whole plan, room and all. */
   private _setViewZoom(v: AreaZoomTransform): void {
     if (isWholePlan(v)) this._showWholePlan();
-    else this._viewZoom = v;
+    else {
+      this._viewZoom = v;
+      this._scheduleRemember();
+    }
   }
 
   /**
@@ -1409,6 +1431,7 @@ export class FloorplanCard extends LitElement {
   private _commitDrag(p: PlanDrag): void {
     if (p.mode === "orbit") {
       if (p.angle !== undefined) this._rotation.jump(p.angle);
+      this._scheduleRemember();
       return;
     }
     if (!p.view) return;
@@ -1789,6 +1812,13 @@ export class FloorplanCard extends LitElement {
   }
 
   public disconnectedCallback(): void {
+    this._rememberView();
+    if (typeof window !== "undefined") window.removeEventListener("pagehide", this._onPageHide);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this._onVisibilityChange);
+    if (this._rememberTimer !== undefined) clearTimeout(this._rememberTimer);
+    this._rememberTimer = undefined;
+    if (this._webglRedrawFrame !== undefined) cancelAnimationFrame(this._webglRedrawFrame);
+    this._webglRedrawFrame = undefined;
     this._replayController.stopReplayLoop();
     this._openingTween.stop();
     this._rotation.finish();
@@ -2209,9 +2239,85 @@ export class FloorplanCard extends LitElement {
         this._revealFrame = undefined;
         this._loading = false;
         this.requestUpdate();
+        this._scheduleWebglRedraw();
       });
     });
   }
+
+  /** Force one fresh WebGL frame after the plan becomes visible again. */
+  private _scheduleWebglRedraw(): void {
+    if (this._webglRedrawFrame !== undefined) cancelAnimationFrame(this._webglRedrawFrame);
+    this._webglRedrawFrame = requestAnimationFrame(() => {
+      this._webglRedrawFrame = undefined;
+      this._redrawWebgl();
+    });
+  }
+
+  private _redrawWebgl(): void {
+    if (!this._webglOn || !this._webgl) return;
+    const canvas = this.renderRoot.querySelector<HTMLCanvasElement>("canvas.webgl-3d");
+    const host = canvas?.parentElement as HTMLElement | null;
+    if (!canvas || !host) return;
+    const pxW = host.clientWidth;
+    const pxH = host.clientHeight;
+    if (!(pxW > 0 && pxH > 0)) return;
+    const c = this._displayConfig();
+    this._adaptWebglAspect(c, pxW / pxH);
+    const viewport = { pxW, pxH, dpr: typeof window === "undefined" ? 1 : window.devicePixelRatio || 1 };
+    this._webgl.setCamera(this._orbitFor(c), viewport);
+  }
+
+  /** Put the remembered camera, turn and zoom back on a freshly configured card. */
+  private _restorePlanView(): void {
+    const c = this._config;
+    if (!c || !this._viewKey) return;
+    const mem = readPlanView(this._viewKey);
+    if (mem.rotation !== undefined && (c.showViewControls || c.navigation3d === true)) {
+      this._rotation.jump(mem.rotation);
+    }
+    if (mem.zoom && (c.zoomControls || c.navigation3d === true || c.navigation2d === true)) {
+      const zoomed = clampView(mem.zoom, MAX_PLAN_ZOOM, this._navMargin);
+      this._viewZoom = isWholePlan(zoomed) ? undefined : zoomed;
+    }
+    if (mem.orbit && c.renderer === "webgl") {
+      const orbit = unpackOrbit(mem.orbit, this._orbitFitFor(c).radius);
+      if (orbit) this._orbit = orbit;
+    }
+  }
+
+  /** Remember the viewer position after a short pause, so a drag does not write per frame. */
+  private _scheduleRemember(): void {
+    if (this._rememberTimer !== undefined) clearTimeout(this._rememberTimer);
+    this._rememberTimer = setTimeout(() => {
+      this._rememberTimer = undefined;
+      this._rememberView();
+    }, 120);
+  }
+
+  private _rememberView(): void {
+    if (this._rememberTimer !== undefined) {
+      clearTimeout(this._rememberTimer);
+      this._rememberTimer = undefined;
+    }
+    const c = this._config;
+    if (!c || !this._viewKey) return;
+    const mem: PlanViewMemory = {};
+    if (this._orbit && c.renderer === "webgl") {
+      const fit = this._orbitFitFor(c);
+      if (fit.radius > 0) mem.orbit = packOrbit(this._orbit, fit.radius);
+    }
+    const rot = this._rotation.running ? this._rotation.target : this._rotation.value;
+    if (Number.isFinite(rot) && Math.abs(rot) > 0.01) mem.rotation = rot;
+    if (this._viewZoom) mem.zoom = this._viewZoom;
+    writePlanView(this._viewKey, mem);
+  }
+
+  private readonly _onPageHide = (): void => this._rememberView();
+
+  private readonly _onVisibilityChange = (): void => {
+    if (document.visibilityState === "hidden") this._rememberView();
+    else if (this._webglOn) this._scheduleWebglRedraw();
+  };
 
   /** Keep the WebGL layer in step with the camera and the scene of this render. */
   private _syncWebglLayer(): void {
@@ -2418,6 +2524,7 @@ export class FloorplanCard extends LitElement {
     this._orbitPts.delete(ev.pointerId);
     if (this._orbitPts.size < 2) this._orbitPinch = undefined;
     if (this._orbitDrag?.id === ev.pointerId) this._orbitDrag = undefined;
+    this._scheduleRemember();
   };
 
   private readonly _onOrbitWheel = (ev: WheelEvent): void => {
@@ -2429,6 +2536,7 @@ export class FloorplanCard extends LitElement {
     if (next.radius === s.radius) return;
     ev.preventDefault();
     this._orbit = next;
+    this._scheduleRemember();
     this._orbitFrame ??= requestAnimationFrame(() => {
       this._orbitFrame = undefined;
       this._orbitOnly = true;
@@ -2442,6 +2550,7 @@ export class FloorplanCard extends LitElement {
       this._orbit = undefined;
       this._orbitOnly = true;
       this.requestUpdate();
+      this._rememberView();
       return true;
     }
     const dir = ev.key === "+" || ev.key === "=" ? 1 : ev.key === "-" ? -1 : 0;
@@ -2457,6 +2566,7 @@ export class FloorplanCard extends LitElement {
     this._orbit = orbitZoom(this._orbitFor(c), dir > 0 ? 1 / 1.4 : 1.4, fit.radius);
     this._orbitOnly = true;
     this.requestUpdate();
+    this._scheduleRemember();
   }
 
   /** Both views read opening paint and travel through this replay-aware source. */
@@ -3130,7 +3240,7 @@ export class FloorplanCard extends LitElement {
     floors: readonly Floor[],
     to: string | undefined,
   ): void {
-    const press = furnitureActionForGesture(f, ev.detail.action);
+    const press = this._furniturePress(f, ev.detail.action);
     if (!press) {
       if (ev.detail.action === "tap" && to) this._goToFloor(floors, to);
       return;
@@ -3147,6 +3257,40 @@ export class FloorplanCard extends LitElement {
    * on the name, the gestures and which timers to arm, or hiding the icon
    * would quietly change what a tap does.
    */
+  /** The action a gesture on the piece runs, including the device default for `device: true`. */
+  private _furniturePress(
+    f: Furniture,
+    gesture: "tap" | "hold" | "double_tap",
+  ): { entity?: string; config: ActionConfig } | undefined {
+    const configured = furnitureActionForGesture(f, gesture);
+    if (configured) return configured;
+    if (gesture === "tap" && f.device === true && f.entity) {
+      return { entity: f.entity, config: defaultItemAction(f.entity) };
+    }
+    return undefined;
+  }
+
+  private _furnitureDeviceIcon(f: Furniture, renderHass?: RenderHass): string {
+    const st = f.entity ? renderHass?.states[f.entity] : undefined;
+    return resolveItemIcon(
+      { entity: f.entity, kind: "switch", icon: f.icon, attribute: f.attribute, stateColor: f.stateColor },
+      st,
+      f.entity ? this.hass?.entities?.[f.entity]?.icon : undefined,
+    );
+  }
+
+  private _furnitureDeviceLabel(f: Furniture, renderHass?: RenderHass): string {
+    if (f.device !== true || !f.entity) return "";
+    return itemBadgeLabel(renderHass, {
+      entity: f.entity,
+      kind: "switch",
+      showState: f.showState === true,
+      showName: f.showName === true,
+      name: f.name,
+      attribute: f.attribute,
+    } as Partial<FloorItem>);
+  }
+
   private _furnitureControl(
     f: Furniture,
     c: FloorplanCardConfig,
@@ -3155,14 +3299,14 @@ export class FloorplanCard extends LitElement {
   ) {
     const to = furnitureFloorTarget(f, floors, activeId, c.defaultFloor);
     const runs = (gesture: "tap" | "hold" | "double_tap"): boolean => {
-      const press = furnitureActionForGesture(f, gesture);
+      const press = this._furniturePress(f, gesture);
       return !!press && gestureDoesSomething({ entity: press.entity }, press.config);
     };
     const hasTap = runs("tap");
     const hasHold = runs("hold");
     const hasDoubleClick = runs("double_tap");
     // A configured tap, even `none` or an unusable action, suppresses navigation.
-    const goesToFloor = !!to && !furnitureActionForGesture(f, "tap");
+    const goesToFloor = !!to && !this._furniturePress(f, "tap");
     if (!goesToFloor && !hasTap && !hasHold && !hasDoubleClick) return undefined;
 
     const tappable = hasTap || goesToFloor;
@@ -3172,7 +3316,9 @@ export class FloorplanCard extends LitElement {
       : furnitureAccessibleName(f, this.hass, symbolCatalog(c.symbols));
     const gestures = [tappable && "Tap", hasHold && "Hold", hasDoubleClick && "Double-tap"]
       .filter(Boolean).join(", ");
-    const icon = goesToFloor
+    const icon = f.device === true && f.entity
+      ? this._furnitureDeviceIcon(f)
+      : goesToFloor
       ? (floors.findIndex((floor) => floor.id === to) > floors.findIndex((floor) => floor.id === activeId)
         ? "mdi:stairs-up" : "mdi:stairs-down")
       : hasTap ? "mdi:gesture-tap" : hasHold ? "mdi:gesture-tap-hold" : "mdi:gesture-double-tap";
@@ -3231,6 +3377,72 @@ export class FloorplanCard extends LitElement {
     </g>`;
   }
 
+  /** Device-mode furniture: the drawing stays, the round control becomes a device badge. */
+  private _renderFurnitureDevice(
+    f: Furniture,
+    c: FloorplanCardConfig,
+    rot: number,
+    scale: OverlayScale,
+    floors: readonly Floor[],
+    activeId: string,
+    renderHass?: RenderHass,
+  ): TemplateResult | typeof nothing {
+    const showIcon = f.showIcon !== false;
+    const labelText = this._furnitureDeviceLabel(f, renderHass);
+    const ctl = this._furnitureControl(f, c, floors, activeId);
+    if (!showIcon && !labelText) return nothing;
+    const st = f.entity ? renderHass?.states[f.entity] : undefined;
+    const on = entityIsActive(f.entity, st?.state);
+    const rawValue = itemRawValue({ entity: f.entity, attribute: f.attribute }, st);
+    const stateColor = cssColor(resolveStateColor(f.stateColor, rawValue));
+    const activeColor = cssColor(f.activeColor);
+    const labelColor = stateColor;
+    const badgeInk = contrastText(
+      resolvePaletteColor(stateColor ?? (on ? activeColor : undefined), c.palette),
+    );
+    const symbol = symbolCatalog(c.symbols)[f.type];
+    const model = c.furniture3d === true ? symbol?.model3d : undefined;
+    const bounds = model ? furnitureModelBounds(f, model, symbol?.elevation) : undefined;
+    if (bounds && (bounds.height <= 0 || bounds.bottom >= furnitureSectionHeight(c))) return nothing;
+    const height = model ? Math.min(bounds!.top, furnitureSectionHeight(c))
+      : normalizeWallHeight(c.wallHeight) * FURNITURE_HEIGHT_FRACTION;
+    const { p, d } = this._display(f.x, f.y, c, rot, height);
+    const size = cssNumber(f.iconSize, FURNITURE_ICON_SIZE);
+    const box = overlayLength(size, scale);
+    const iconSize = overlayLength(itemIconSize(size), scale);
+    const position = labelPositionOf(f);
+    const side: LabelSide = position === "auto" ? "below" : position;
+    const icon = showIcon && ctl ? this._furnitureDeviceIcon(f, renderHass) : "";
+    const name = labelText || f.name || (f.entity ? entityNameText(renderHass, f.entity) : undefined) || f.entity || "";
+    const title = ctl ? `${ctl.name} · ${ctl.gestures}` : name;
+    return html`<div
+        class="item fp-furniture-device ${on ? "on" : "off"} ${stateColor ? "state-colored" : ""} ${ctl ? "interactive" : ""}"
+        data-id=${cssIdent(f.id) ?? nothing}
+        data-entity=${cssEntityId(f.entity) ?? nothing}
+        style="left:${(p.x / d.w) * 100}%;top:${(p.y / d.h) * 100}%;${stateColor ? `--fp-state:${stateColor};` : ""}${activeColor ? `--fp-active:${activeColor};` : ""}${badgeInk ? `--fp-ink:${badgeInk};` : ""}"
+        title=${title}
+        role=${ctl ? (ctl.tappable ? "button" : "group") : nothing}
+        tabindex=${ctl?.tappable ? "0" : nothing}
+        aria-label=${ctl ? ctl.name : nothing}
+        aria-description=${ctl ? `${ctl.gestures} actions` : nothing}
+        @action=${ctl ? ctl.onAction : nothing}
+        @keydown=${ctl ? ctl.onKeydown : nothing}
+        .actionHandler=${ctl ? actionHandler({ hasHold: ctl.hasHold, hasDoubleClick: ctl.hasDoubleClick }) : undefined}>
+      ${showIcon && ctl
+        ? html`<div class="badge fp-furniture-link" style="width:${box};height:${box};">
+            <ha-icon icon=${icon} aria-hidden="true" style="--mdc-icon-size:${iconSize};"></ha-icon>
+          </div>`
+        : nothing}
+      ${labelText
+        ? html`<span
+              class="label ${showIcon && ctl ? "" : "inflow"} label-${side}"
+              style="font-size:${overlayLength(itemLabelSize(f.labelSize), scale)};${labelColor ? `color:${labelColor};` : ""}"
+              >${labelText}</span
+            >`
+        : nothing}
+    </div>`;
+  }
+
   /** The visible control owns gestures; the furniture drawing always lets room taps through. */
   private _renderFurnitureAction(
     f: Furniture,
@@ -3239,7 +3451,9 @@ export class FloorplanCard extends LitElement {
     scale: OverlayScale,
     floors: readonly Floor[],
     activeId: string,
+    renderHass?: RenderHass,
   ): TemplateResult | typeof nothing {
+    if (f.device === true) return this._renderFurnitureDevice(f, c, rot, scale, floors, activeId, renderHass);
     // Hidden (issue #362): the drawing takes the gestures instead.
     if (f.showIcon === false) return nothing;
     const ctl = this._furnitureControl(f, c, floors, activeId);
@@ -4311,7 +4525,10 @@ export class FloorplanCard extends LitElement {
           } : undefined,
           setView: (view) => { this._rotation.finish(); this._viewOverride = view === (normalizeProjection(this._config!.view ?? this._config!.projection) === "iso" ? "3d" : "2d") ? undefined : view; },
           setAppearance: (appearance) => { this._appearanceOverride = appearance === normalizeAppearance(this._config!.appearance) ? undefined : appearance; },
-          rotate: (step) => this._rotation.turn(step, iso && this.isConnected && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches),
+          rotate: (step) => {
+            this._rotation.turn(step, iso && this.isConnected && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+            this._scheduleRemember();
+          },
           reset: () => this._resetView(),
           download: () => downloadLineArtSvg(c, active, targetRotation, effHass),
         }) : c.showExport ? html`<div class="export-bar">
@@ -4703,7 +4920,7 @@ export class FloorplanCard extends LitElement {
             ${repeat(
               actionFurniture,
               (f, i) => f.id || i,
-              (f) => this._renderFurnitureAction(f, c, rot, scale, floors, active.id)
+              (f) => this._renderFurnitureAction(f, c, rot, scale, floors, active.id, renderHass)
             )}
             ${repeat(
           // No entity filter: devices that exist physically but have no HA
@@ -4983,9 +5200,12 @@ export class FloorplanCard extends LitElement {
     }
     /* Initial paint gate: nothing inside the drawing shows — not the plan,
        not the device badges that would otherwise float over an empty box —
-       until the 3D view (and its WebGL layer, when used) is ready. Opacity
-       rather than visibility so the box keeps its layout and hit-testing. */
-    .plan.loading { opacity: 0; }
+       until the view is ready. Opacity rather than visibility so the box keeps
+       its layout and hit-testing. In WebGL the canvas itself stays painted
+       (transparent until its first frame): hiding the canvas behind opacity 0
+       let mobile browsers discard the frame until the next touch. */
+    .plan.loading:not(.webgl) { opacity: 0; }
+    .plan.webgl.loading .items { opacity: 0; }
     .plan-loading {
       position: absolute;
       inset: 0;
@@ -5388,6 +5608,24 @@ export class FloorplanCard extends LitElement {
       user-select: none;
     }
     .fp-furniture-link ha-icon {
+      display: flex;
+      pointer-events: none;
+    }
+    /* Device-mode furniture: the round control is an ordinary device badge, so
+       the skin, state and active colours apply; only its box size is inline. */
+    .fp-furniture-device > .fp-furniture-link {
+      position: relative;
+      inset: auto;
+      transform: none;
+      transition: none;
+      border-radius: var(--fp-skin-badge-radius, 50%);
+      border: var(--fp-skin-badge-border-width, 1.5px) solid var(--fp-skin-badge-border, var(--divider-color, #ccc));
+      background: var(--fp-skin-badge-bg, var(--card-background-color, #fff));
+      color: var(--fp-skin-text, var(--primary-text-color));
+      box-shadow: var(--fp-skin-badge-shadow, 0 1px 3px rgba(0, 0, 0, 0.2));
+      box-sizing: border-box;
+    }
+    .fp-furniture-device > .fp-furniture-link ha-icon {
       display: flex;
       pointer-events: none;
     }

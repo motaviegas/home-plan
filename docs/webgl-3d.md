@@ -48,6 +48,19 @@ loading bar until the drawing is ready. The WebGL view waits for its extra
 chunk and first frame; the SVG view waits for the browser to paint the first
 update.
 
+In WebGL the canvas itself is never hidden with `opacity: 0`: only its HTML
+overlay is held back, and the card draws a fresh frame as soon as the plan is
+revealed and again whenever the screen or app comes back to the foreground.
+Hidden canvases lose their frame on some mobile browsers until the next touch.
+
+## Remembered view
+
+Each plan remembers its last viewer position in local storage: the WebGL
+turn, tilt, zoom and target, the SVG view's turn, and the free zoom. Leaving
+the dashboard or closing the app and coming back resumes that view instead of
+resetting to the fitted camera. **Reset view** (or `Escape` in the WebGL view)
+clears the remembered camera for the plan.
+
 ## What it does not draw yet
 
 - Skylights and roof windows.

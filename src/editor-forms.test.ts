@@ -2547,6 +2547,7 @@ describe("every field lands in exactly one panel group", () => {
   const FURNITURE_GROUPS = [
     ["type", "hand", "w", "h", "height3d", "elevationFrom", "angle"],
     ["entity", "invert"],
+    ["device", "icon", "iconSize", "showState", "showName", "name", "labelSize", "labelPosition"],
     ["goToFloor", "tap_action", "hold_action", "double_tap_action", "showIcon"],
   ];
   const TRACKER_GROUPS = [["w", "h", "x", "y", "angle"], ["dotSize"]];
@@ -2661,6 +2662,11 @@ describe("every field lands in exactly one panel group", () => {
       furnitureForm({ ...f, tap_action: { action: "toggle" } } as Furniture).fields,
       FURNITURE_GROUPS,
       "furniture with an action"
+    );
+    check(
+      furnitureForm({ ...f, device: true, entity: "media_player.tv" } as Furniture).fields,
+      FURNITURE_GROUPS,
+      "furniture as a device"
     );
     const tr = { id: "t", x: 0, y: 0, w: 10, h: 10 } as Tracker;
     check(trackerForm(tr).fields, TRACKER_GROUPS, "tracker");

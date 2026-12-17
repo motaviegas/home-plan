@@ -3,6 +3,23 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.16
+
+### WebGL shows at once, remembers the view, and furniture can act as a device
+
+- The WebGL canvas is no longer hidden behind the loading opacity. On phones it
+  could look blank after the loading bar until the first touch; the card now
+  keeps the canvas visible and draws a fresh frame when the view is revealed and
+  when the app comes back to the foreground.
+- Each plan remembers the last viewer position in local storage (WebGL turn,
+  tilt, zoom and target; SVG turn and free zoom), so leaving the dashboard or
+  closing the app resumes where you left the 3D. Reset view clears it.
+- New **Device** mode for furniture (`device: true`): keep the TV or appliance
+  drawing and give it device properties. The round control shows the entity's
+  state-aware icon, with an optional `icon` and `iconSize` (a larger circle for
+  a big appliance), an optional state/name label, and the device's default tap
+  action (toggle, or more-info) — the TV can show on/off and open its controls.
+
 ## 0.0.15
 
 ### WebGL matches the SVG view, and a loading bar hides the first paint

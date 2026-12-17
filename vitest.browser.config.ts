@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 /**
  * The browser suite: tests that need real layout, a live `getScreenCTM()`,
- * and real pointer capture. jsdom has none of these and happy-dom fakes them
+ * and real pointer capture. jsdom has none of those and happy-dom fakes them
  * (an identity CTM, zero layout), which lets a regression test pass against
  * the very bug it was written for — so these run in Chromium, via Playwright.
  *
@@ -13,6 +13,7 @@ export default defineConfig({
   test: {
     name: "browser",
     include: ["src/**/*.browser.test.ts"],
+    setupFiles: ["./vitest.setup.ts"],
     browser: {
       enabled: true,
       provider: "playwright",

@@ -8,4 +8,10 @@ afterEach(() => {
   if (typeof document !== "undefined") {
     document.body.innerHTML = "";
   }
+  // Remembered viewer positions (localStorage) must not leak between tests.
+  try {
+    if (typeof localStorage !== "undefined") localStorage.clear();
+  } catch {
+    /* storage unavailable */
+  }
 });

@@ -1505,6 +1505,29 @@ export interface Furniture {
    */
   entity?: string;
   /**
+   * Act as a device: the piece keeps its drawing, and gains device behaviour —
+   * its entity's state-aware icon on the round control, an optional state/name
+   * label, and the entity's default tap action (toggle, or more-info) when no
+   * `tap_action` is set.
+   */
+  device?: boolean;
+  /** Override the device control's icon (mdi:...). Device mode only. */
+  icon?: string;
+  /** Diameter of the device control in overlay units. Default 34. */
+  iconSize?: number;
+  /** Show the entity's state under the piece (device mode). */
+  showState?: boolean;
+  /** Show the entity's name in the label line (device mode). */
+  showName?: boolean;
+  /** Label name override for device mode. */
+  name?: string;
+  /** Attribute to show instead of the state (device mode). */
+  attribute?: string;
+  /** Label font size in pixels (device mode). Default 12. */
+  labelSize?: number;
+  /** Where the device label sits relative to the control (device mode). */
+  labelPosition?: LabelPosition;
+  /**
    * Awning or curtain (issue #410): read the cover's position the other way
    * round, for a cover that reports 100 % where the piece is retracted. Only
    * pieces whose symbol has an `extend` read it. A dropout still draws the

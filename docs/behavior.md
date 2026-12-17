@@ -232,6 +232,35 @@ by the name its definition carries rather than its id — `cornerShowerCurved` i
 When gestures target different entities the tap wins, then the hold, then the double-tap,
 and a gesture that could not run never supplies the name.
 
+## Furniture as a device
+
+A piece of furniture can stand in for the appliance it draws (a TV, a lamp, a
+washing machine) instead of putting a small device badge on top of it. Set
+`device: true` on a piece with an `entity`: the drawing stays the large picture,
+and the piece gains device properties — **img/state icon**, **state colours**,
+**label** and **tap action**.
+
+```yaml
+furniture:
+  - { id: living_tv, type: tv, 'x': 400, 'y': 300, w: 140, h: 20,
+      entity: media_player.living_room_tv, device: true,
+      showState: true, iconSize: 56, activeColor: '#fdd835' }
+```
+
+- **Icon and size** — the round control shows the entity's state-aware icon
+  (`mdi:television-play` / `mdi:television-off` for a TV), not the generic tap
+  glyph. `icon` overrides it, and `iconSize` sets the circle's diameter (default
+  `34`, in overlay units, so a big TV can have a bigger control).
+- **Label** — `showState`, `showName`, `name`, `attribute`, `labelSize` and
+  `labelPosition` draw the same label line a device has (`Name · state`).
+- **Tap** — with no `tap_action`, tapping runs the device default: toggle for
+  `light`, `switch`, `fan` and `input_boolean`; more-info for the rest (a TV
+  opens more-info). A configured `tap_action` still wins.
+- **Drawing tap** — with `showIcon: false`, tapping the drawing runs the device
+  action and the label stays visible.
+
+The editor shows these options under **Device** once **Act as a device** is on.
+
 ## Actions in YAML from the editor
 
 Some actions exist only in YAML — popup-card's `fire-dom-event`, for instance, carries

@@ -136,6 +136,16 @@ describe("card layout", () => {
     expect(getComputedStyle(plan).opacity).toBe("1");
   });
 
+  it("does not hide the WebGL canvas behind the opacity gate while loading", async () => {
+    const { root } = await mount({ title: undefined, renderer: "webgl", view: "3d" });
+    const plan = root.querySelector(".plan")!;
+    expect(plan.classList.contains("webgl")).toBe(true);
+    expect(getComputedStyle(plan).opacity).toBe("1");
+    if (plan.classList.contains("loading")) {
+      expect(getComputedStyle(root.querySelector(".items")!).opacity).toBe("0");
+    }
+  });
+
   it("gives the SVG 3D view a tall stage on a phone held upright", async () => {
     const before = { width: window.innerWidth, height: window.innerHeight };
     await page.viewport(390, 844);
