@@ -558,7 +558,7 @@ in the badge's state/active colours, with `icon` to override the glyph and `icon
 (`Name · state`). A tap runs the device default action when no `tap_action` is set:
 toggle for lights, switches, fans and `input_boolean`s, more-info for everything else
 (a TV opens more-info). With `showIcon: false` the drawing takes the tap instead and
-the label stays. The editor offers these options under **Device**.
+the label stays. The editor offers these options in the **Device** tab of a furniture panel.
 
 An **`awning`** or **`curtain`** bound to a `cover` entity is drawn at the cover's position
 (issue #196). Its `w × h` is the fully extended size: an awning at 100 % open, a curtain

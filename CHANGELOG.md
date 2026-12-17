@@ -3,6 +3,14 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.17
+
+### Furniture Device tab
+
+- The **Device** tab now appears in a furniture piece's inspector, so the device
+  icon, size, state/name label and default tap action options added in 0.0.16
+  are reachable instead of only existing in the form schema.
+
 ## 0.0.16
 
 ### WebGL shows at once, remembers the view, and furniture can act as a device

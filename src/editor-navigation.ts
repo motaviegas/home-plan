@@ -25,6 +25,7 @@ const visibility: InspectorPage = { id: "visibility", label: "Visibility", hint:
 export const SELECTION_PAGES: Record<SelKind, readonly InspectorPage[]> = {
   furniture: [
     properties,
+    { id: "device", label: "Device", hint: "Icon, label and tap action as a device", groups: ["Device"] },
     { id: "sensor", label: "Sensors", hint: "Sensor and state colors", groups: ["What it reads", "Color"] },
     actions,
     visibility,

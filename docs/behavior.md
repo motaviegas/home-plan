@@ -259,7 +259,7 @@ furniture:
 - **Drawing tap** — with `showIcon: false`, tapping the drawing runs the device
   action and the label stays visible.
 
-The editor shows these options under **Device** once **Act as a device** is on.
+The editor shows these options in the **Device** tab once **Act as a device** is on.
 
 ## Actions in YAML from the editor
 
