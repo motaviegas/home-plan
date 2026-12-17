@@ -405,6 +405,22 @@ export class FloorplanCard extends LitElement {
   /** The press that may become a pan, from pointerdown until it lifts. */
   private _pan?: PlanDrag;
   private _panFrame?: number;
+  /** Fingers down on the plan (touch only), for the two-finger pinch. */
+  private _touches = new Map<number, { x: number; y: number }>();
+  /** A two-finger pinch in progress: where it started and the view it started from. */
+  private _pinch?: {
+    a: number;
+    b: number;
+    d0: number;
+    m0: { fx: number; fy: number };
+    from: AreaZoomTransform;
+    plan: HTMLElement;
+    left: number;
+    top: number;
+    w: number;
+    h: number;
+    view?: AreaZoomTransform;
+  };
   /** Set as a drag ends, so the click the browser sends after it reaches nothing underneath. */
   private _swallowClick = false;
   private _wheelView?: AreaZoomTransform;
@@ -1497,12 +1513,12 @@ export class FloorplanCard extends LitElement {
     // `_onPlanContextMenu`), so the browser cannot steal the press for one.
     if (rightDrag) ev.preventDefault();
 
-    // Touch, in a view that navigates (3D or 2D): every finger is kept,
-    // because the second one is exactly what starts a pinch. The first one
-    // turns the house in 3D and moves the picture in 2D, and
-    // `touch-action: pan-y` has already let the page keep the vertical part of
-    // it — a swipe up or down is still the dashboard's scroll.
-    if (nav && ev.pointerType === "touch") {
+    // Touch, in a view that navigates (3D or 2D) or under `zoomControls`:
+    // every finger is kept, because the second one is exactly what starts a
+    // pinch. The first one turns the house in 3D and moves the picture in 2D,
+    // and `touch-action` has already let the page keep the scroll or the
+    // browser leave the two-finger zoom to the card.
+    if ((nav || this._config?.zoomControls) && ev.pointerType === "touch") {
       const becamePair = this._pinchPts.add(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       // A third finger does not restart the pinch: the first two stay the pair.
       if (becamePair || this._pinchPts.size > 2) {
@@ -1677,6 +1693,78 @@ export class FloorplanCard extends LitElement {
     }
   };
 
+  /**
+   * Two fingers are down: a pinch (zoom about the fingers, pan with them).
+   * Works from the whole plan too — the plan carries `touch-action: pan-x
+   * pan-y` while zoomControls is on, so one finger still scrolls the page but
+   * the browser leaves two-finger zoom to the card instead of zooming the page.
+   */
+  private _startPinch(plan: HTMLElement): void {
+    // A one-finger drag may already have moved the plan: the wrapper shows its
+    // view, but nothing is committed until the finger lifts. Commit it and
+    // start the pinch from there, or the first pinch move would jump back by
+    // the whole drag (and a pinch that never moves would leave the card's
+    // state behind what is on screen).
+    const dragged = this._pan?.dragging ? this._pan.view : undefined;
+    if (this._pan) this._endPan();
+    if (dragged) this._setViewZoom(dragged);
+    const [[a, pa], [b, pb]] = [...this._touches.entries()];
+    const r = plan.getBoundingClientRect();
+    const d0 = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+    if (!(r.width > 0 && r.height > 0) || !(d0 > 0)) return;
+    this._pinch = {
+      a, b, d0, from: dragged ?? this._shownZoom, plan, left: r.left, top: r.top, w: r.width, h: r.height,
+      m0: { fx: ((pa.x + pb.x) / 2 - r.left) / r.width, fy: ((pa.y + pb.y) / 2 - r.top) / r.height },
+    };
+    this._panning = true;
+    for (const id of [a, b]) {
+      try {
+        plan.setPointerCapture(id);
+      } catch {
+        // Already released: the pinch ends on its pointerup anyway.
+      }
+    }
+  }
+
+  private _movePinch(): void {
+    const k = this._pinch;
+    const pa = k && this._touches.get(k.a);
+    const pb = k && this._touches.get(k.b);
+    if (!k || !pa || !pb) return;
+    k.view = pinchView(
+      k.from,
+      k.d0,
+      Math.hypot(pb.x - pa.x, pb.y - pa.y),
+      k.m0,
+      { fx: ((pa.x + pb.x) / 2 - k.left) / k.w, fy: ((pa.y + pb.y) / 2 - k.top) / k.h }
+    );
+    // Same once-a-frame write as a drag; committed when a finger lifts.
+    this._panFrame ??= requestAnimationFrame(() => {
+      this._panFrame = undefined;
+      const v = this._pinch?.view;
+      const wrap = this._pinch?.plan.querySelector<HTMLElement>(":scope > .plan-zoom");
+      if (v && wrap) wrap.style.transform = `translate(${v.txPercent}%, ${v.tyPercent}%) scale(${v.scale})`;
+    });
+  }
+
+  private _endPinch(swallowClick: boolean): void {
+    const k = this._pinch;
+    this._pinch = undefined;
+    if (this._panFrame !== undefined) cancelAnimationFrame(this._panFrame);
+    this._panFrame = undefined;
+    this._panning = false;
+    if (k?.view) {
+      const wrap = k.plan.querySelector<HTMLElement>(":scope > .plan-zoom");
+      const v = k.view;
+      if (wrap) wrap.style.transform = `translate(${v.txPercent}%, ${v.tyPercent}%) scale(${v.scale})`;
+      this._setViewZoom(v);
+    }
+    if (swallowClick) {
+      this._swallowClick = true;
+      setTimeout(() => (this._swallowClick = false), 0);
+    }
+  }
+
   private _endPan(): void {
     if (this._panFrame !== undefined) cancelAnimationFrame(this._panFrame);
     this._panFrame = undefined;
@@ -1845,6 +1933,8 @@ export class FloorplanCard extends LitElement {
     this._unsubscribeMotion = undefined;
     this._stopFocusTimer();
     this._endPan();
+    this._pinch = undefined;
+    this._touches.clear();
     if (this._wheelFrame !== undefined) cancelAnimationFrame(this._wheelFrame);
     this._wheelFrame = undefined;
     this._wheelView = undefined;
@@ -4779,7 +4869,7 @@ export class FloorplanCard extends LitElement {
                size containment leaves 100cqh with nothing to resolve against
                and the plan collapses to nothing. -->
           <div
-            class="plan ${scale === "plan" ? "scale-plan" : ""} ${lineArt ? "line-art" : ""} ${this._rotation.running ? "rotating" : ""} ${pannable ? "pannable" : ""} ${navigates3d ? "nav3d" : ""} ${navigates2d ? "nav2d" : ""} ${webgl ? "webgl" : ""} ${this._panning ? "panning" : ""} ${loading ? "loading" : ""}"
+            class="plan ${scale === "plan" ? "scale-plan" : ""} ${lineArt ? "line-art" : ""} ${this._rotation.running ? "rotating" : ""} ${pannable ? "pannable" : ""} ${zoomControls ? "pinchable" : ""} ${navigates3d ? "nav3d" : ""} ${navigates2d ? "nav2d" : ""} ${webgl ? "webgl" : ""} ${this._panning ? "panning" : ""} ${loading ? "loading" : ""}"
             tabindex=${focusRooms.length > 1 || navigable ? "0" : nothing}
             role=${focusRooms.length > 1 || navigable ? "group" : nothing}
             aria-label=${focusRooms.length > 1
@@ -5659,6 +5749,11 @@ export class FloorplanCard extends LitElement {
     }
     /* Free zoom (issue #446). The gesture is claimed only while there is
        something to pan: an unzoomed plan keeps the page's own touch scrolling. */
+    /* Two-finger pinch: one finger still scrolls the page, but the browser
+       leaves pinch-zoom to the card rather than zooming the whole dashboard. */
+    .plan.pinchable {
+      touch-action: pan-x pan-y;
+    }
     .plan.pannable {
       touch-action: none;
       user-select: none;
