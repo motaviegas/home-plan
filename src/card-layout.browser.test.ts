@@ -154,7 +154,7 @@ describe("card layout", () => {
     // records the viewport the card asks it to draw.
     const draws: Array<[number, number]> = [];
     (card as unknown as { _loadWebglLayer: () => Promise<unknown> })._loadWebglLayer = async () => ({
-      createWebglLayer: (canvas: HTMLCanvasElement, options: { viewport: { pxW: number; pxH: number; dpr: number } }) => {
+      createWebglLayer: (_canvas: HTMLCanvasElement, options: { viewport: { pxW: number; pxH: number; dpr: number } }) => {
         draws.push([options.viewport.pxW, options.viewport.pxH]);
         return {
           setScene() {},

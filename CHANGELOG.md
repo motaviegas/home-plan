@@ -3,6 +3,14 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.20
+
+### Typecheck fix for the hidden-card WebGL test
+
+- Renamed the unused canvas parameter in the new `card-layout` test stub so
+  `npm run typecheck` (and the Validate workflow) passes. Behaviour is the same
+  as 0.0.19.
+
 ## 0.0.19
 
 ### WebGL starts when a hidden card gains a size
