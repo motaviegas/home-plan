@@ -235,7 +235,7 @@ import { RotationTween } from "./rotation";
 import { focusOrder, normalizeRoomFocus, stepFocus } from "./room-focus";
 import { clampView, isWholePlan, MAX_PLAN_ZOOM, NAVIGATION_MARGIN_PCT, panBy, pastPanThreshold, stepZoom, zoomAt } from "./plan-zoom";
 import { clearPlanView, packOrbit, planViewKey, readPlanView, unpackOrbit, writePlanView, type PlanViewMemory } from "./view-memory";
-import { orbitDirection, orbitFit, orbitPan, orbitProject, orbitZoom, type OrbitState } from "./webgl3d/orbit";
+import { orbitDirection, orbitFit, orbitInertiaDecay, orbitPan, orbitProject, orbitRotate, orbitZoom, type OrbitState } from "./webgl3d/orbit";
 import { boxPrism, segmentPrism, type WebglPrism, type WebglScene } from "./webgl3d/scene";
 import type { WebglLayerHandle } from "./webgl3d/layer";
 // Types only. The hero layer itself is a separate chunk and must never be
@@ -254,6 +254,7 @@ import {
   pinchScaled,
   PointerPair,
   sameView,
+  orbitAngle,
   wheelSample,
 } from "./plan-gestures";
 import type { SVGTemplateResult } from "lit";
@@ -318,7 +319,7 @@ const lastViewedFloor = new Map<string, string>();
 /** Canvas units between a hidden-icon piece and its keyboard focus ring (#362). */
 const FURNITURE_FOCUS_PAD = 3;
 
-/** A press on the plan that may become a drag: it moves the picture. */
+/** A press on the plan that may become a drag: a pan, or a turn in the 3D view. */
 interface PlanDrag {
   id: number;
   x: number;
@@ -328,6 +329,12 @@ interface PlanDrag {
   h: number;
   plan: HTMLElement;
   dragging: boolean;
+  /** What the drag does: orbit the 3D view, or pan the zoomed plan. */
+  mode: "pan" | "orbit";
+  /** The rotation the orbit started from, in degrees. */
+  fromRot: number;
+  /** The angle the orbit has reached; written on the next frame and on release. */
+  angle?: number;
   view?: AreaZoomTransform;
 }
 
@@ -437,12 +444,27 @@ export class FloorplanCard extends LitElement {
   private _viewRestored = false;
   private _rememberTimer?: ReturnType<typeof setTimeout>;
   private _webglRedrawFrame?: number;
-  private _orbitDrag?: { id: number; x: number; y: number; moved: boolean };
+  private _orbitDrag?: {
+    id: number;
+    x: number;
+    y: number;
+    moved: boolean;
+    /** Orbit the camera (one finger / left button) or move the target. */
+    mode: "rotate" | "pan";
+    /** Smoothed pointer speed, CSS px per ms, for the release glide. */
+    vx: number;
+    vy: number;
+    /** Last pointermove time, performance.now() ms. */
+    t: number;
+  };
   private readonly _orbitPts = new Map<number, { x: number; y: number }>();
   private _orbitPinch?: { distance: number; radius: number; mx: number; my: number };
   /** Camera radius when a Safari trackpad pinch started. */
   private _orbitGestureRadius?: number;
   private _orbitFrame?: number;
+  /** Post-release glide (OrbitControls damping feel), active only while moving. */
+  private _orbitInertia?: { mode: "rotate" | "pan"; vx: number; vy: number; viewH: number; last: number };
+  private _orbitInertiaFrame?: number;
   /** Where the current pinch started: the view, the fingers and the box. */
   private _pinchAnchor?: PinchAnchor;
   /** The view a pinch or a Safari gesture has reached but not committed yet. */
@@ -738,6 +760,7 @@ export class FloorplanCard extends LitElement {
   }
 
   private _resetView(): void {
+    this._stopOrbitInertia();
     this._viewOverride = undefined;
     this._appearanceOverride = undefined;
     this._rotation.jump(0);
@@ -1418,8 +1441,17 @@ export class FloorplanCard extends LitElement {
     this._heroSig = "";
   }
 
-  /** Finish a drag: write where it reached and commit it as the free view. */
+  /**
+   * Finish a drag: write where it reached and commit it as the view. A pan
+   * eases to its last frame and becomes the free view; an orbit is already
+   * the rotation the card draws from, so it only has to take the last angle.
+   */
   private _commitDrag(p: PlanDrag): void {
+    if (p.mode === "orbit") {
+      if (p.angle !== undefined) this._rotation.jump(p.angle);
+      this._scheduleRemember();
+      return;
+    }
     if (!p.view) return;
     const v = p.view;
     const wrap = p.plan.querySelector<HTMLElement>(":scope > .plan-zoom");
@@ -1452,6 +1484,7 @@ export class FloorplanCard extends LitElement {
    */
   private readonly _onPanDown = (ev: PointerEvent): void => {
     this._swallowClick = false;
+    const nav3d = this._navigates3d;
     const nav = this._navigates;
     if (!this._config?.zoomControls && !nav) return;
     // A right press moves the picture in a view that navigates; anywhere else
@@ -1465,9 +1498,9 @@ export class FloorplanCard extends LitElement {
 
     // Touch, in a view that navigates (3D or 2D): every finger is kept,
     // because the second one is exactly what starts a pinch. The first one
-    // moves the picture along the finger in both views; `navigation3d` claims
-    // the whole gesture (`touch-action: none`) so it can also move vertically,
-    // while `navigation2d` keeps the page's vertical scroll (`pan-y`).
+    // turns the house in 3D and moves the picture in 2D, and
+    // `touch-action: pan-y` has already let the page keep the vertical part of
+    // it — a swipe up or down is still the dashboard's scroll.
     if (nav && ev.pointerType === "touch") {
       const becamePair = this._pinchPts.add(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       // A third finger does not restart the pinch: the first two stay the pair.
@@ -1490,6 +1523,11 @@ export class FloorplanCard extends LitElement {
     this._pan = {
       id: ev.pointerId, x: ev.clientX, y: ev.clientY, from: this._shownZoom,
       w: r.width, h: r.height, plan, dragging: false,
+      // In the 3D view a drag turns the house; the right button (mouse) and
+      // two fingers (touch, through the pinch) move it instead. In 2D and
+      // under `zoomControls` a drag has one meaning, moving the plan.
+      mode: nav3d && !rightDrag ? "orbit" : "pan",
+      fromRot: this._rotation.value,
     };
   };
 
@@ -1509,8 +1547,9 @@ export class FloorplanCard extends LitElement {
     const a = { x: pair[0].x - r.left, y: pair[0].y - r.top };
     const b = { x: pair[1].x - r.left, y: pair[1].y - r.top };
     const drag = this._pan;
-    // The pinch starts from the view on screen, including any move the first
-    // finger had already made before the second one landed.
+    // Keep the turn a first finger had already reached before the second one
+    // landed: the pinch starts from the view on screen, not from before it.
+    if (drag?.mode === "orbit" && drag.angle !== undefined) this._rotation.jump(drag.angle);
     const from = drag?.view ?? this._shownZoom;
     // The single-finger drag is over: this gesture is a pinch now.
     this._endPan();
@@ -1564,13 +1603,21 @@ export class FloorplanCard extends LitElement {
         // A synthetic or already-released pointer: the drag still works.
       }
     }
-    p.view = panBy(p.from, dx, dy, p.w, p.h, MAX_PLAN_ZOOM, this._navMargin);
+    if (p.mode === "orbit") {
+      p.angle = orbitAngle(p.fromRot, dx, p.w);
+    } else {
+      p.view = panBy(p.from, dx, dy, p.w, p.h, MAX_PLAN_ZOOM, this._navMargin);
+    }
     // Written once a frame: a full card render per pointermove would not keep
     // up on a phone. Committed on release.
     this._panFrame ??= requestAnimationFrame(() => {
       this._panFrame = undefined;
       const cur = this._pan;
       if (!cur) return;
+      if (cur.mode === "orbit") {
+        if (cur.angle !== undefined) this._rotation.jump(cur.angle);
+        return;
+      }
       const v = cur.view;
       const wrap = cur.plan.querySelector<HTMLElement>(":scope > .plan-zoom");
       if (v && wrap) wrap.style.transform = `translate(${v.txPercent}%, ${v.tyPercent}%) scale(${v.scale})`;
@@ -1594,8 +1641,10 @@ export class FloorplanCard extends LitElement {
         }
         if (ev.type === "pointerup") this._suppressClick();
         if (this._pinchPts.size === 1) {
-          // One finger is still down: it carries on moving the picture from
-          // where the pinch left it, in both the 3D and the 2D view.
+          // One finger is still down: it carries on as a single-finger drag,
+          // which in the 3D view turns the house from the angle the pinch
+          // left it at — the same rule as a finger that never pinched — and
+          // in 2D moves the picture from where the pinch left it.
           const id = this._pinchPts.ids[0];
           const at = this._pinchPts.point(id);
           const r = plan.getBoundingClientRect();
@@ -1603,6 +1652,7 @@ export class FloorplanCard extends LitElement {
             this._pan = {
               id, x: at.x, y: at.y, from: v ?? this._shownZoom,
               w: r.width, h: r.height, plan, dragging: true,
+              mode: this._navigates3d ? "orbit" : "pan", fromRot: this._rotation.value,
             };
             this._panning = true;
           }
@@ -1610,7 +1660,7 @@ export class FloorplanCard extends LitElement {
         return;
       }
       // Not a pinch: this finger was a plain drag, and ends below like any
-      // other press — committing its move and swallowing the click it makes.
+      // other press — committing its turn and swallowing the click it makes.
     }
     const p = this._pan;
     if (!p || ev.pointerId !== p.id) return;
@@ -1803,6 +1853,7 @@ export class FloorplanCard extends LitElement {
     this._orbitGestureRadius = undefined;
     this._dropHero();
     this._dropWebgl();
+    this._stopOrbitInertia();
     if (this._orbitFrame !== undefined) cancelAnimationFrame(this._orbitFrame);
     this._orbitFrame = undefined;
     if (this._revealFrame !== undefined) cancelAnimationFrame(this._revealFrame);
@@ -2441,9 +2492,14 @@ export class FloorplanCard extends LitElement {
     this._webglBox = undefined;
   }
 
-  /** A drag moves the picture along the finger; two fingers pinch to zoom and move it. */
+  /**
+   * OrbitControls' hand: one finger or the left button orbits the house (turn
+   * and tilt), two fingers move it and pinch to zoom, and the right button or
+   * a held Shift/Ctrl/Meta with the left button moves it like a mouse pan.
+   */
   private readonly _onOrbitDown = (ev: PointerEvent): void => {
     if (ev.pointerType === "mouse" && ev.button !== 0 && ev.button !== 2) return;
+    this._stopOrbitInertia();
     const plan = ev.currentTarget as HTMLElement;
     if (ev.pointerType === "touch") {
       this._orbitPts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -2469,11 +2525,17 @@ export class FloorplanCard extends LitElement {
       }
     }
     if (!ev.isPrimary) return;
+    const panGesture = ev.pointerType === "mouse" &&
+      (ev.button === 2 || ev.shiftKey || ev.ctrlKey || ev.metaKey);
     this._orbitDrag = {
       id: ev.pointerId,
       x: ev.clientX,
       y: ev.clientY,
       moved: false,
+      mode: panGesture ? "pan" : "rotate",
+      vx: 0,
+      vy: 0,
+      t: performance.now(),
     };
     if (ev.pointerType === "mouse" && ev.button === 2) ev.preventDefault();
   };
@@ -2505,6 +2567,7 @@ export class FloorplanCard extends LitElement {
     const dx = ev.clientX - d.x;
     const dy = ev.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    const now = performance.now();
     if (!d.moved) {
       d.moved = true;
       // Capture after the threshold so the click stays on a tap, and a drag
@@ -2515,10 +2578,20 @@ export class FloorplanCard extends LitElement {
         // A synthetic or already-released pointer: the drag still works.
       }
     }
+    const cap = (v: number) => Math.max(-2, Math.min(2, v));
+    const dt = Math.max(1, now - d.t);
+    const ivx = cap(dx / dt);
+    const ivy = cap(dy / dt);
+    const first = d.vx === 0 && d.vy === 0;
+    d.vx = first ? ivx : d.vx * 0.6 + ivx * 0.4;
+    d.vy = first ? ivy : d.vy * 0.6 + ivy * 0.4;
+    d.t = now;
     d.x = ev.clientX;
     d.y = ev.clientY;
     const s = this._orbitFor(c);
-    this._orbit = orbitPan(s, dx, dy, c.width, c.height, viewH);
+    this._orbit = d.mode === "pan"
+      ? orbitPan(s, dx, dy, c.width, c.height, viewH)
+      : orbitRotate(s, dx, dy, viewH);
     this._scheduleOrbitUpdate();
   };
 
@@ -2531,14 +2604,22 @@ export class FloorplanCard extends LitElement {
     if (drag?.id === ev.pointerId) this._orbitDrag = undefined;
     if (wasPinching) {
       if (ev.type === "pointerup") this._suppressClick();
-      // One finger still down: carry on as a drag from where it is, so the
-      // picture does not freeze until every finger lifts.
+      // One finger still down: carry on moving the picture from where it is,
+      // so the pan does not freeze until every finger lifts.
       if (this._orbitPts.size === 1) {
         const [id, at] = [...this._orbitPts.entries()][0]!;
-        this._orbitDrag = { id, x: at.x, y: at.y, moved: true };
+        this._orbitDrag = { id, x: at.x, y: at.y, moved: true, mode: "pan", vx: 0, vy: 0, t: performance.now() };
       }
-    } else if (drag?.moved && ev.type === "pointerup") {
-      this._suppressClick();
+    } else if (drag?.id === ev.pointerId) {
+      if (ev.type === "pointerup" && drag.moved) {
+        this._suppressClick();
+        // A flick keeps the camera moving for a moment, then eases out.
+        const box = (ev.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+        const viewH = box && box.height > 0 ? box.height : undefined;
+        if (viewH && performance.now() - drag.t < 80) {
+          this._startOrbitInertia(drag.mode, drag.vx, drag.vy, viewH);
+        }
+      }
     }
     this._scheduleRemember();
   };
@@ -2547,6 +2628,7 @@ export class FloorplanCard extends LitElement {
     // Safari 15+ may have already reported this pinch as a gesture event.
     if (Date.now() < this._gestureUntil) return;
     const c = this._displayConfig();
+    this._stopOrbitInertia();
     const fit = this._orbitFitFor(c);
     const s = this._orbitFor(c);
     // Wheel up and a spreading pinch (negative deltaY) zoom in: a smaller
@@ -2564,6 +2646,7 @@ export class FloorplanCard extends LitElement {
   private readonly _onOrbitGestureStart = (ev: Event): void => {
     if (!this._webglOn) return;
     ev.preventDefault();
+    this._stopOrbitInertia();
     const c = this._displayConfig();
     this._orbitGestureRadius = this._orbitFor(c).radius;
     this._gestureUntil = Date.now() + GESTURE_TAIL_MS;
@@ -2599,9 +2682,48 @@ export class FloorplanCard extends LitElement {
     });
   }
 
+  /** Cancel a running release glide; a new gesture takes over at once. */
+  private _stopOrbitInertia(): void {
+    if (this._orbitInertiaFrame !== undefined) cancelAnimationFrame(this._orbitInertiaFrame);
+    this._orbitInertiaFrame = undefined;
+    this._orbitInertia = undefined;
+  }
+
+  /** A flick at release glides briefly, like OrbitControls damping, then stops. */
+  private _startOrbitInertia(mode: "rotate" | "pan", vx: number, vy: number, viewH: number): void {
+    this._stopOrbitInertia();
+    if (Math.hypot(vx, vy) < 0.06) return;
+    this._orbitInertia = { mode, vx, vy, viewH, last: performance.now() };
+    this._orbitInertiaFrame = requestAnimationFrame((now) => this._stepOrbitInertia(now));
+  }
+
+  private _stepOrbitInertia(now: number): void {
+    const it = this._orbitInertia;
+    if (!it) return;
+    this._orbitInertiaFrame = undefined;
+    const dt = Math.min(32, Math.max(1, now - it.last));
+    it.last = now;
+    const c = this._displayConfig();
+    const s = this._orbitFor(c);
+    this._orbit = it.mode === "rotate"
+      ? orbitRotate(s, it.vx * dt, it.vy * dt, it.viewH)
+      : orbitPan(s, it.vx * dt, it.vy * dt, c.width, c.height, it.viewH);
+    const decay = orbitInertiaDecay(dt);
+    it.vx *= decay;
+    it.vy *= decay;
+    this._scheduleOrbitUpdate();
+    if (Math.hypot(it.vx, it.vy) < 0.02) {
+      this._orbitInertia = undefined;
+      this._scheduleRemember();
+      return;
+    }
+    this._orbitInertiaFrame = requestAnimationFrame((t) => this._stepOrbitInertia(t));
+  }
+
   private readonly _onOrbitKey = (ev: KeyboardEvent): boolean => {
     if (ev.key === "Escape") {
       ev.preventDefault();
+      this._stopOrbitInertia();
       this._orbit = undefined;
       this._orbitOnly = true;
       this.requestUpdate();
@@ -2616,6 +2738,7 @@ export class FloorplanCard extends LitElement {
   };
 
   private _orbitZoomStep(dir: 1 | -1): void {
+    this._stopOrbitInertia();
     const c = this._displayConfig();
     const fit = this._orbitFitFor(c);
     this._orbit = orbitZoom(this._orbitFor(c), dir > 0 ? 1 / 1.4 : 1.4, fit.radius);
@@ -4506,9 +4629,9 @@ export class FloorplanCard extends LitElement {
     // zoom-out button — reads this one value either way.
     const zoomControls = c.zoomControls === true;
     // Navigation: `navigation3d` in the standing view, `navigation2d` in the
-    // flat one. Both reach the same view machinery; a drag moves the picture
-    // in x and y in either view, with two fingers pinching to zoom. A card
-    // with both on navigates whichever view is up.
+    // flat one. Both reach the same view machinery; the difference is only
+    // which gestures it gets — a drag turns the house in 3D and moves the
+    // picture in 2D. A card with both on navigates whichever view is up.
     const navigates3d = c.navigation3d === true && iso;
     const navigates2d = c.navigation2d === true && !iso;
     const navigates = navigates3d || navigates2d;
@@ -4616,8 +4739,8 @@ export class FloorplanCard extends LitElement {
         : navigable
           ? navigates3d
             ? webgl
-              ? "Floor plan. Plus and minus zoom, drag to move around, pinch or use the wheel to zoom, Escape to reset the view."
-              : "Floor plan. Plus and minus zoom, drag to move around, pinch or use the wheel to zoom, Escape to reset the view."
+              ? "Floor plan. Plus and minus zoom, drag to turn and tilt, right-drag or use two fingers to move, pinch or use the wheel to zoom, Escape to reset the view."
+              : "Floor plan. Plus and minus zoom, drag to turn, right-drag or use two fingers to move around, Escape to see the whole plan."
             : "Floor plan. Plus and minus zoom, drag or use two fingers to move around, Escape to see the whole plan."
           : nothing}
             @keydown=${focusRooms.length > 1 ? this._onPlanKey : navigable ? this._onZoomKey : nothing}
@@ -5498,18 +5621,12 @@ export class FloorplanCard extends LitElement {
     .plan.panning .plan-zoom { transition: none; }
     /* Navigation (navigation3d in the 3D view, navigation2d in the flat one).
        The gesture is claimed when the finger lands — a browser decides then
-       what the gesture means, so claiming it on the second finger is too late.
-       In 3D the whole gesture belongs to the card (none), because a one-finger
-       drag moves the picture up and down as well as sideways. In 2D pan-y
-       keeps the page's own vertical scrolling: up or down still scrolls the
-       dashboard, across moves the picture. Leaving pinch out of the browser's
-       hands is what lets two fingers reach the card at all. */
-    .plan.nav3d {
-      touch-action: none;
-      user-select: none;
-      -webkit-user-select: none;
-      cursor: grab;
-    }
+       what the gesture means, so claiming it on the second finger is too late
+       — but only its sideways part: pan-y keeps the page's own vertical
+       scrolling, and leaving pinch out of the browser's hands is what lets two
+       fingers reach the card at all. Up or down on the plan still scrolls the
+       dashboard; across it turns the house (3D) or moves the picture (2D). */
+    .plan.nav3d,
     .plan.nav2d {
       touch-action: pan-y;
       user-select: none;

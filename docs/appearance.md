@@ -1081,30 +1081,35 @@ view: 3d
 navigation3d: true
 ```
 
-- **Drag with the left mouse button, or with one finger**, moves the picture in x and y
-  along the pointer, at any zoom, from the whole plan.
-- **Right-drag**, or **two fingers moving together**, also moves the picture; the right
-  button opens no menu here.
+- **Drag with the left mouse button, or with one finger, to turn the house** around its
+  centre. A drag across the plan is one full turn, and it works at any zoom, from the
+  whole plan.
+- **Right-drag**, or **two fingers moving together**, moves the picture at any zoom,
+  also from 1×; the right button opens no menu here.
 - **The mouse wheel** zooms about the cursor, with no key to hold. **Two fingers** pinch
   to zoom about the point between them, and move the picture at the same time.
-- **+ / −** appear too, and **Escape** returns to the fitted view. A press that does
-  not move is still a tap: a room opens, a device toggles.
+- **+ / −** appear too, and **Escape** returns to the whole plan at the angle it is
+  configured with. A press that does not move is still a tap: a room opens, a device
+  toggles.
 
-The move is free like a 3D viewer's: the picture can be dragged at any zoom, from 1×,
-and stands off-centre as far as half a card past the plan's own edge
-(`NAVIGATION_MARGIN_PCT` in `src/plan-zoom.ts`). No more empty card than that: the
-margin is the same on every side, at every zoom.
+The house turns all the way round, and its frame is sized for every angle, so the scale
+stays steady while it turns. The move is free like a 3D viewer's: the picture can be
+dragged at any zoom, from 1×, and stands off-centre as far as half a card past the
+plan's own edge (`NAVIGATION_MARGIN_PCT` in `src/plan-zoom.ts`). No more empty card than
+that: the margin is the same on every side, at every zoom.
 
-In the SVG view the camera keeps its fixed isometric elevation and the view controls'
-rotate buttons turn the plan; in the WebGL renderer (`renderer: webgl`) the same drag
-moves the orbit camera's target.
+The SVG camera still looks at the house from one fixed isometric elevation: a drag
+turns it around, not up and down. The WebGL renderer (`renderer: webgl`) has a real
+orbit camera where one finger or the left button also tilts it up and down, following
+three.js OrbitControls; see [WebGL 3D](webgl-3d.md).
 
 Two limits, both deliberate:
 
-- **The plan claims the whole touch gesture in 3D.** It asks the browser for
-  `touch-action: none`, because a one-finger drag has to move the picture up and down
-  as well as sideways; two fingers pinch or move. In the 2D view (`navigation2d`) it
-  still claims only `pan-y`, so a swipe up or down scrolls the dashboard.
+- **The plan claims the sideways part of a touch gesture.** It asks the browser for
+  `touch-action: pan-y`: a swipe up or down on the plan still scrolls the dashboard, a
+  swipe across it turns the house, and two fingers pinch or move. A browser decides what
+  a gesture means when the finger lands, so a diagonal swipe belongs to the page — and
+  that is why this is an option and not a default.
 - **It does nothing in the 2D view.** The flat view has its own option, `navigation2d`.
 
 On the phone apps, keep *Pinch to zoom* in the app's own settings **off** (the default):

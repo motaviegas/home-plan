@@ -3306,7 +3306,7 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         name: "renderer",
         label: "3D renderer",
         helper:
-          "SVG is the isometric drawing the card has always used. WebGL draws the same floor with three.js and a real camera: drag with one finger or either mouse button moves the picture along the pointer, two fingers move it and pinch to zoom, wheel or two-finger scroll zooms. It needs WebGL2 and loads a separate file; openings, roofs and the floor image are not drawn yet",
+          "SVG is the isometric drawing the card has always used. WebGL draws the same floor with three.js and a real camera: one finger or left-button drag orbits (turns and tilts), right-drag or Shift/Ctrl/Meta + left-drag moves the picture, two fingers move and pinch to zoom, wheel zooms, and a flick glides briefly after release. It needs WebGL2 and loads a separate file; openings, roofs and the floor image are not drawn yet",
         selector: dropdown(opt("svg", "SVG (default)"), opt("webgl", "WebGL (real 3D)")),
       },
       {
@@ -3476,7 +3476,7 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         name: "navigation3d",
         label: "Navigate the 3D view",
         helper:
-          "Drag moves the 3D picture in x and y with one finger or either mouse button; two fingers move it and pinch to zoom; wheel or two-finger scroll zooms. Adds the +/− buttons, lets the picture move up to half a card past its edge, and claims the whole touch gesture so one finger can also move vertically. Nothing happens in the 2D view",
+          "Drag to turn the 3D house (left button or one finger); right-drag or two fingers move it at any zoom (the right one opens no menu); wheel or pinch zooms about the cursor. Adds the +/− buttons, lets the picture move up to half a card past its edge, and a swipe up or down still scrolls the page. Nothing happens in the 2D view",
         selector: { boolean: {} },
       },
       {

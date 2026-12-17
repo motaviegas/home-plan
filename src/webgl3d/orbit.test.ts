@@ -4,8 +4,10 @@ import {
   ORBIT_MIN_PHI,
   ORBIT_MAX_RADIUS_FACTOR,
   ORBIT_MIN_RADIUS_FACTOR,
+  ORBIT_ROTATE_SPEED,
   orbitDirection,
   orbitFit,
+  orbitInertiaDecay,
   orbitPan,
   orbitProject,
   orbitRotate,
@@ -62,21 +64,39 @@ describe("orbitProject", () => {
 });
 
 describe("orbitRotate", () => {
-  it("turns on a horizontal drag and tilts on a vertical one", () => {
-    const s = orbitRotate(fit, 100, 0);
-    expect(s.theta).not.toBe(fit.theta);
+  it("turns on a horizontal drag and tilts down towards the floor on a vertical drag", () => {
+    const s = orbitRotate(fit, 100, 0, 400);
+    expect(s.theta).toBeLessThan(fit.theta);
     expect(s.phi).toBe(fit.phi);
-    const t = orbitRotate(fit, 0, 100);
-    expect(t.phi).toBeLessThan(fit.phi);
+    // Like OrbitControls, dragging down raises the camera over the plan.
+    const t = orbitRotate(fit, 0, 100, 400);
+    expect(t.phi).toBeGreaterThan(fit.phi);
+  });
+
+  it("turns by OrbitControls' height-based amount, whatever the box size", () => {
+    const short = orbitRotate(fit, 0, 20, 400);
+    const tall = orbitRotate(fit, 0, 20, 800);
+    expect(short.phi - fit.phi).toBeCloseTo((2 * Math.PI * ORBIT_ROTATE_SPEED * 20) / 400, 9);
+    expect(short.phi - fit.phi).toBeCloseTo(2 * (tall.phi - fit.phi), 9);
   });
 
   it("keeps the elevation between its limits", () => {
-    expect(orbitRotate(fit, 0, 10_000).phi).toBe(ORBIT_MIN_PHI);
-    expect(orbitRotate(fit, 0, -10_000).phi).toBe(ORBIT_MAX_PHI);
+    expect(orbitRotate(fit, 0, 10_000).phi).toBe(ORBIT_MAX_PHI);
+    expect(orbitRotate(fit, 0, -10_000).phi).toBe(ORBIT_MIN_PHI);
   });
 
-  it("ignores a broken delta", () => {
+  it("ignores a broken delta and survives a bad box size", () => {
     expect(orbitRotate(fit, NaN, 0)).toBe(fit);
+    expect(Number.isFinite(orbitRotate(fit, 10, 10, 0).theta)).toBe(true);
+  });
+});
+
+describe("orbitInertiaDecay", () => {
+  it("decays smoothly with time and is frame-rate independent", () => {
+    expect(orbitInertiaDecay(0)).toBe(1);
+    expect(orbitInertiaDecay(80)).toBeCloseTo(Math.exp(-1), 9);
+    expect(orbitInertiaDecay(16) * orbitInertiaDecay(16)).toBeCloseTo(orbitInertiaDecay(32), 9);
+    expect(orbitInertiaDecay(-5)).toBe(1);
   });
 });
 

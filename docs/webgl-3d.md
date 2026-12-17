@@ -16,19 +16,29 @@ view by itself.
 
 ## Gestures
 
+The hand follows three.js **OrbitControls** (the control used by
+[HomeSmartMesh/web_three_interface](https://github.com/HomeSmartMesh/web_three_interface)):
+one finger or the left button orbits, two fingers move and zoom.
+
 | Gesture | Result |
 | --- | --- |
-| Drag (left button, or one finger) | Moves the picture in x and y with the pointer: the plan point under the finger stays under it |
-| Right-drag, or two fingers moving together | Also moves the picture |
+| Drag (left button, or one finger) | Orbits the house around the view: across turns it, down tilts it towards the floor (more from above), up flattens it |
+| Right-drag, Shift/Ctrl/Meta + left-drag, or two fingers moving together | Moves the picture in x and y with the pointer |
 | Wheel, two-finger scroll without pressing, or two fingers spreading/closing | Zooms in and out about the view |
 | `+` / `−` | Zoom in steps (in the view controls row when shown, otherwise on the plan) |
 | `Escape` | Back to the fitted view |
 | Tap | A device toggles. A room does not open: the SVG that carries the room hit targets is not drawn in this view |
 
+The turn and tilt use OrbitControls' height-based speed (`2π × 0.7 × drag ÷ box`
+height), so the same gesture feels the same on a phone and on a desktop. A fast
+drag is released with a short glide that eases out (damping); it only runs while
+the camera is moving, so an idle dashboard still draws no frames. The elevation
+stays between 0.15 and 1.45 rad unless the view is reset.
+
 The whole gesture belongs to the card here (`touch-action: none`), because a
-one-finger drag has to move the picture up and down as well as sideways. That is
-the one place this view differs from `navigation3d`, which keeps the page's
-scroll.
+one-finger drag has to orbit in both axes instead of scrolling the page. That is
+the one place this view differs from `navigation3d` (SVG), which keeps the
+page's vertical scroll.
 
 ## What it draws
 

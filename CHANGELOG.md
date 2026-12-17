@@ -3,6 +3,24 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.23
+
+### OrbitControls-style 3D navigation with inertia
+
+- The WebGL 3D hand follows three.js OrbitControls (the control used by
+  HomeSmartMesh/web_three_interface): one finger or the left button orbits
+  the house in both axes (across turns, down tilts towards the floor, up
+  flattens), two fingers move it and pinch to zoom, and the right button or
+  Shift/Ctrl/Meta + left-drag moves the picture. A one-finger drag no longer
+  does the same as two fingers.
+- Turn and tilt use OrbitControls' height-based speed, so the gesture feels
+  the same on a phone and on a desktop. A fast flick glides briefly and
+  eases out (damping), only while the camera is moving.
+- The SVG 3D view (`navigation3d`) goes back to turning the house on a
+  one-finger or left-button drag; two fingers move it and pinch to zoom, and
+  the page keeps vertical scroll (`touch-action: pan-y`). Full up/down tilt
+  needs the WebGL renderer (`renderer: webgl`).
+
 ## 0.0.22
 
 ### One-finger drag moves the picture in SVG 3D too

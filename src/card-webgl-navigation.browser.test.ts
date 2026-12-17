@@ -1,10 +1,11 @@
 /**
- * The WebGL 3D view's own hand gestures, in the real card: one finger or a
- * drag moves the picture along the pointer, two fingers move it and pinch to
- * zoom, and the wheel or a trackpad pinch zooms in the same direction as the
- * SVG view. The camera arithmetic is unit-tested in `webgl3d/orbit.test.ts`;
- * what needs a browser is the wiring — which pointer events reach the plan and
- * which camera state they change.
+ * The WebGL 3D view's hand gestures, in the real card, following
+ * OrbitControls: one finger or the left button orbits (turns and tilts) the
+ * house, the right button or Shift/Ctrl/Meta + left moves it, two fingers
+ * move it and pinch to zoom, and a flick glides briefly after release. The
+ * camera arithmetic is unit-tested in `webgl3d/orbit.test.ts`; what needs a
+ * browser is the wiring — which pointer events reach the plan and which
+ * camera state they change.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "./floorplan-card";
@@ -14,6 +15,7 @@ import type { OrbitState } from "./webgl3d/orbit";
 
 let seq = 0;
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function mount() {
   const host = document.createElement("div");
@@ -63,6 +65,7 @@ async function mount() {
   await vi.waitFor(() => expect(orbits.length).toBeGreaterThan(0));
   const plan = card.shadowRoot!.querySelector<HTMLElement>(".plan")!;
   const latest = () => orbits[orbits.length - 1]!;
+  const orbitNow = () => (card as unknown as { _orbit?: OrbitState })._orbit;
   const send = (
     type: string,
     id: number,
@@ -89,7 +92,7 @@ async function mount() {
     await card.updateComplete;
     await frame();
   };
-  return { card, plan, orbits, latest, send, settle };
+  return { card, plan, orbits, latest, orbitNow, send, settle };
 }
 
 afterEach(() => {
@@ -97,7 +100,7 @@ afterEach(() => {
 });
 
 describe("the WebGL 3D hand gestures", () => {
-  it("moves the picture with one finger in x and y, without turning the camera", async () => {
+  it("orbits with one finger in both axes, without moving the target", async () => {
     const t = await mount();
     const start = t.latest();
     const r = t.plan.getBoundingClientRect();
@@ -107,32 +110,45 @@ describe("the WebGL 3D hand gestures", () => {
     t.send("pointermove", 1, x + 70, y + 45, "touch");
     await t.settle();
     const moved = t.latest();
-    expect(moved.theta).toBeCloseTo(start.theta, 9);
-    expect(moved.phi).toBeCloseTo(start.phi, 9);
+    expect(moved.theta).toBeLessThan(start.theta);
+    // Like OrbitControls, dragging down tilts the view towards the floor.
+    expect(moved.phi).toBeGreaterThan(start.phi);
     expect(moved.radius).toBeCloseTo(start.radius, 9);
-    expect(moved.target.x).not.toBeCloseTo(start.target.x, 3);
-    expect(moved.target.y).not.toBeCloseTo(start.target.y, 3);
+    expect(moved.target).toEqual(start.target);
+    await wait(100);
     t.send("pointerup", 1, x + 70, y + 45, "touch");
     await t.settle();
   });
 
-  it("moves the picture with the left mouse button too, and the right button still works", async () => {
-    for (const button of [0, 2]) {
+  it("orbits with the left button, moves with the right button, and moves with Shift + left", async () => {
+    const cases: Array<{ button: number; extra: Record<string, unknown>; mode: "rotate" | "pan" }> = [
+      { button: 0, extra: {}, mode: "rotate" },
+      { button: 2, extra: { button: 2, buttons: 2 }, mode: "pan" },
+      { button: 0, extra: { shiftKey: true }, mode: "pan" },
+    ];
+    for (const c of cases) {
       document.body.replaceChildren();
       const t = await mount();
       const start = t.latest();
       const r = t.plan.getBoundingClientRect();
       const x = r.left + r.width / 2;
       const y = r.top + r.height / 2;
-      t.send("pointerdown", 1, x, y, "mouse", { button, buttons: button === 2 ? 2 : 1 });
-      t.send("pointermove", 1, x + 50, y - 30, "mouse", { button, buttons: button === 2 ? 2 : 1 });
+      t.send("pointerdown", 1, x, y, "mouse", { button: c.button, buttons: c.button === 2 ? 2 : 1, ...c.extra });
+      t.send("pointermove", 1, x + 50, y - 30, "mouse", { button: c.button, buttons: c.button === 2 ? 2 : 1, ...c.extra });
       await t.settle();
       const moved = t.latest();
-      expect(moved.theta).toBeCloseTo(start.theta, 9);
-      expect(moved.phi).toBeCloseTo(start.phi, 9);
-      expect(moved.target.x).not.toBeCloseTo(start.target.x, 3);
-      expect(moved.target.y).not.toBeCloseTo(start.target.y, 3);
-      t.send("pointerup", 1, x + 50, y - 30, "mouse", { button, buttons: 0 });
+      if (c.mode === "rotate") {
+        expect(moved.theta).not.toBeCloseTo(start.theta, 6);
+        expect(moved.phi).not.toBeCloseTo(start.phi, 6);
+        expect(moved.target).toEqual(start.target);
+      } else {
+        expect(moved.theta).toBeCloseTo(start.theta, 9);
+        expect(moved.phi).toBeCloseTo(start.phi, 9);
+        expect(moved.target.x).not.toBeCloseTo(start.target.x, 3);
+        expect(moved.target.y).not.toBeCloseTo(start.target.y, 3);
+      }
+      await wait(100);
+      t.send("pointerup", 1, x + 50, y - 30, "mouse", { button: c.button, buttons: 0, ...c.extra });
       await t.settle();
     }
   });
@@ -159,7 +175,7 @@ describe("the WebGL 3D hand gestures", () => {
     expect(panned.target.x).not.toBeCloseTo(zoomedIn.target.x, 3);
     expect(panned.target.y).not.toBeCloseTo(zoomedIn.target.y, 3);
     t.send("pointerup", 2, right + 180, cy + 40, "touch", { isPrimary: false });
-    // One finger left over keeps moving the picture instead of freezing.
+    // One finger left over keeps panning from where the pinch left it.
     t.send("pointermove", 1, left + 130, cy + 40, "touch");
     await t.settle();
     const carried = t.latest();
@@ -191,5 +207,19 @@ describe("the WebGL 3D hand gestures", () => {
     wheel(100);
     await t.settle();
     expect(t.latest().radius).toBeGreaterThan(zoomed.radius);
+  });
+
+  it("glides briefly after a flick is released", async () => {
+    const t = await mount();
+    const r = t.plan.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    t.send("pointerdown", 1, x, y, "touch");
+    t.send("pointermove", 1, x + 80, y, "touch");
+    const atRelease = t.orbitNow()!.theta;
+    t.send("pointerup", 1, x + 80, y, "touch");
+    await wait(120);
+    const glided = t.orbitNow()!.theta;
+    expect(Math.abs(glided - atRelease)).toBeGreaterThan(0.01);
   });
 });

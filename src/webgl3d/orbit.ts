@@ -13,9 +13,10 @@
  *
  * The camera looks at `target` from a sphere around it: `theta` is the azimuth
  * (0 = from the north of the plan), `phi` the elevation above the floor plane
- * (0 = level with it, π/2 = straight down), `radius` the distance. A drag or
- * two fingers move `target`; the wheel and a pinch change `radius`. The turn
- * and tilt (`orbitRotate`) are camera state too, for a view that asks for them.
+ * (0 = level with it, π/2 = straight down), `radius` the distance. A one-finger
+ * or left-button drag turns and tilts the camera (`orbitRotate`), like
+ * OrbitControls; two fingers or the right/modifier button move `target`; the
+ * wheel and a pinch change `radius`.
  */
 
 /** Vertical field of view, in degrees. Wide enough to read a room, narrow enough not to distort. */
@@ -26,6 +27,15 @@ export const ORBIT_MAX_PHI = 1.45;
 /** How much of the fitted distance the zoom may take away or add. */
 export const ORBIT_MIN_RADIUS_FACTOR = 0.3;
 export const ORBIT_MAX_RADIUS_FACTOR = 3.5;
+/** Rotation speed, matching the OrbitControls demo that inspired this hand. */
+export const ORBIT_ROTATE_SPEED = 0.7;
+/** Time constant of the post-release glide, in ms (OrbitControls damping feel). */
+export const ORBIT_INERTIA_TAU_MS = 80;
+
+/** Decay factor for a glide step of `dtMs`; frame-rate independent. */
+export function orbitInertiaDecay(dtMs: number): number {
+  return Number.isFinite(dtMs) && dtMs > 0 ? Math.exp(-dtMs / ORBIT_INERTIA_TAU_MS) : 1;
+}
 
 export interface OrbitState {
   /** Azimuth in radians. 0 looks at the plan from its north edge. */
@@ -77,13 +87,22 @@ export function orbitFit(planW: number, planH: number, wallHeight: number, aspec
   };
 }
 
-/** A drag turns the house: right goes round, up tilts towards the floor plan. */
-export function orbitRotate(s: OrbitState, dxPx: number, dyPx: number): OrbitState {
+/**
+ * OrbitControls' drag-to-orbit: dragging right turns the house, dragging down
+ * tilts it towards the floor plan (more from above). The angle is measured
+ * against the canvas height in CSS pixels, like OrbitControls, so a drag
+ * across the same part of the box turns the same amount on a phone and on a
+ * desktop, whatever the zoom. `viewSize` defaults to 600 px for callers with
+ * no box yet.
+ */
+export function orbitRotate(s: OrbitState, dxPx: number, dyPx: number, viewSize = 600): OrbitState {
   if (!Number.isFinite(dxPx) || !Number.isFinite(dyPx)) return s;
+  const span = Math.max(1, Number.isFinite(viewSize) && viewSize > 0 ? viewSize : 600);
+  const perPx = (2 * Math.PI * ORBIT_ROTATE_SPEED) / span;
   return {
     ...s,
-    theta: s.theta - dxPx * 0.008,
-    phi: clamp(s.phi - dyPx * 0.006, ORBIT_MIN_PHI, ORBIT_MAX_PHI),
+    theta: s.theta - dxPx * perPx,
+    phi: clamp(s.phi + dyPx * perPx, ORBIT_MIN_PHI, ORBIT_MAX_PHI),
   };
 }
 
