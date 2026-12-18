@@ -42,11 +42,18 @@ page's vertical scroll.
 
 ## What it draws
 
-- Room slabs, in their own colours.
+- Room slabs, in their own colours, with each room's fill opacity.
 - Walls, with their thickness and height (railings included), cut at their
   doors and windows. Windows are lowered to their sill with a glass pane, and
-  door and window panels follow their open state.
-- Furniture, from each symbol's `model3d` parts, in its own colour.
+  door and window panels follow their open state. `wallOpacity` fades walls,
+  railings, sills and opaque door/window panels together, while glazed panes
+  keep their own 0.35 alpha, as in the SVG view.
+- Furniture, from each symbol's `model3d` parts, in its own colour, with glass
+  parts drawn translucent.
+- The floor background image, with its fit (`stretch`, `contain`, `cover`),
+  `imageOpacity`, dark-mode image and inversion.
+- `sunDimming`: the sun elevation scales the scene's lights so the plan dims at
+  night, as the SVG view dims.
 
 Colours are resolved from the live CSS (theme, skin and palette variables)
 before they reach three.js, so the WebGL view matches the SVG colours instead
@@ -76,8 +83,8 @@ clears the remembered camera for the plan.
 
 - Skylights and roof windows.
 - Roofs.
-- The floor background image.
-- Daylight, moonlight and `line-art` (line art always uses the SVG view).
+- Sunbeams, ambient daylight, light pools and moonlight (sun dimming only
+  scales the scene lights). `line-art` always uses the SVG view.
 - Room zoom: the camera owns the view, so tapping a room opens its panel but
   does not reframe it.
 

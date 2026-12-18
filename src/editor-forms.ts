@@ -3306,7 +3306,7 @@ export function projectDisplayForm(c: FloorplanCardConfig): FormSpec {
         name: "renderer",
         label: "3D renderer",
         helper:
-          "SVG is the isometric drawing the card has always used. WebGL draws the same floor with three.js and a real camera: one finger or left-button drag orbits (turns and tilts), right-drag or Shift/Ctrl/Meta + left-drag moves the picture, two fingers move and pinch to zoom, wheel zooms, and a flick glides briefly after release. It needs WebGL2 and loads a separate file; openings, roofs and the floor image are not drawn yet",
+          "SVG is the isometric drawing the card has always used. WebGL draws the same floor with three.js and a real camera: one finger or left-button drag orbits (turns and tilts), right-drag or Shift/Ctrl/Meta + left-drag moves the picture, two fingers move and pinch to zoom, wheel zooms, and a flick glides briefly after release. It draws walls, openings, furniture, the floor image, wall/room opacity, glazing and sun dimming; roofs, skylights, sunbeams and room zoom are not drawn yet. It needs WebGL2 and loads a separate file",
         selector: dropdown(opt("svg", "SVG (default)"), opt("webgl", "WebGL (real 3D)")),
       },
       {

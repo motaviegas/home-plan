@@ -3,6 +3,20 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.24
+
+### WebGL transparency and floor image
+
+- The WebGL 3D view now honours wall and room opacity: `wallOpacity` fades
+  walls, railings, sills and opaque door/window panels, glazed panes keep
+  their own alpha, room fill opacity reaches the floor slab, and glass
+  furniture parts are translucent.
+- The WebGL view draws the floor background image with its fit, opacity and
+  dark-mode image/inversion, and `sunDimming` dims the scene lights with the
+  sun elevation.
+- The WebGL aria label no longer says "move around" when a card uses WebGL
+  without `navigation3d`; it describes turn/tilt and pan.
+
 ## 0.0.23
 
 ### OrbitControls-style 3D navigation with inertia

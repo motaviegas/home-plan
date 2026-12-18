@@ -204,6 +204,7 @@ import {
   type OpeningStyle,
 } from "./render";
 import {
+  GLASS_OPACITY,
   normalizeProjection,
   normalizeWallHeight,
   normalizeWallOpacity,
@@ -2118,8 +2119,8 @@ export class FloorplanCard extends LitElement {
   /**
    * The scene the WebGL layer draws: room slabs, walls with their doors and
    * windows cut in, opening panels and furniture, from the same floor the SVG
-   * draws. Roofs and the floor image are still not in it — see
-   * `docs/webgl-3d.md` for what the view does and does not show.
+   * draws. Roofs are still not in it — see `docs/webgl-3d.md` for what the
+   * view does and does not show.
    *
    * Every colour is resolved through a live computed style before it reaches
    * three.js: the skin and theme tokens are CSS `var()` chains, which
@@ -2129,6 +2130,8 @@ export class FloorplanCard extends LitElement {
   private _webglSceneFor(c: FloorplanCardConfig, active: Floor, renderHass: RenderHass | undefined): WebglScene {
     const prisms: WebglPrism[] = [];
     const wallHeight = normalizeWallHeight(c.wallHeight);
+    const wallOpacity = normalizeWallOpacity(c.wallOpacity);
+    const paneOpacity = 0.35;
     const GLASS = "#8ec5ff";
     const probe = typeof document !== "undefined" ? document.createElement("span") : undefined;
     if (probe) {
@@ -2162,7 +2165,12 @@ export class FloorplanCard extends LitElement {
         if (!a.points || a.points.length < 3) continue;
         const raw = areaColor(a, a.entity ? renderHass?.states[a.entity]?.state : undefined) ??
           cssColorOr(a.color, "#e9e9e9");
-        prisms.push({ corners: a.points.map((p) => [p.x, p.y] as [number, number]), z0: -2, z1: 0, color: resolve(raw, "#e9e9e9") });
+        const opacity = Math.min(1, Math.max(0, cssNumber(a.opacity, 1)));
+        prisms.push({
+          corners: a.points.map((p) => [p.x, p.y] as [number, number]), z0: -2, z1: 0,
+          color: resolve(raw, "#e9e9e9"),
+          ...(opacity < 1 ? { opacity } : {}),
+        });
       }
       const wallColor = resolve(SKIN_WALL, "#212121");
       const mappedWalls = active.walls.filter((w) => !w.divider).map((w) => ({
@@ -2180,11 +2188,12 @@ export class FloorplanCard extends LitElement {
         if (!(s.z1 > s.z0) || s.base.length < 2) continue;
         if (s.kind === "glass") {
           const [a, b] = s.base;
-          prisms.push(segmentPrism(a!.x, a!.y, b!.x, b!.y, 2, s.z0, s.z1, GLASS, true));
+          prisms.push(segmentPrism(a!.x, a!.y, b!.x, b!.y, 2, s.z0, s.z1, GLASS, true, paneOpacity));
         } else {
           prisms.push({
             corners: s.base.map((p) => [p.x, p.y] as [number, number]),
             z0: s.z0, z1: s.z1, color: wallColor,
+            ...(wallOpacity < 1 ? { opacity: wallOpacity } : {}),
           });
         }
       }
@@ -2196,15 +2205,17 @@ export class FloorplanCard extends LitElement {
           if (s.kind === "opening-hit" || !(s.z1 > s.z0) || s.base.length < 2) continue;
           const glazed = !!s.glazed;
           const color = glazed ? GLASS : resolve(s.color ?? SKIN_WALL, "#212121");
+          const opacity = glazed ? paneOpacity : wallOpacity;
           if (s.base.length >= 3) {
             prisms.push({
               corners: s.base.map((p) => [p.x, p.y] as [number, number]),
               z0: s.z0, z1: s.z1, color,
               ...(glazed ? { glass: true } : {}),
+              ...(opacity < 1 ? { opacity } : {}),
             });
           } else {
             const [a, b] = s.base;
-            prisms.push(segmentPrism(a!.x, a!.y, b!.x, b!.y, s.kind === "leaf" ? 2 : 1.5, s.z0, s.z1, color, glazed));
+            prisms.push(segmentPrism(a!.x, a!.y, b!.x, b!.y, s.kind === "leaf" ? 2 : 1.5, s.z0, s.z1, color, glazed, opacity < 1 ? opacity : undefined));
           }
         }
       }
@@ -2237,12 +2248,37 @@ export class FloorplanCard extends LitElement {
             z0: bounds.bottom + part.z0 * s,
             z1: bounds.bottom + part.z1 * s,
             color: part.glass ? GLASS : tone,
-            ...(part.glass ? { glass: true } : {}),
+            ...(part.glass ? { glass: true, opacity: GLASS_OPACITY } : {}),
           });
         }
       }
       const bg = resolve(cssColorOr(c.background, SKIN_PAPER), "#ffffff");
-      return { prisms, background: bg };
+      const image = floorImage(active, hassDarkMode(this.hass));
+      const imageOpacity = Math.min(1, Math.max(0, cssNumber(active.imageOpacity, 1)));
+      const sunLevel = c.sunDimming
+        ? sunBrightness(
+            renderHass?.states["sun.sun"]?.attributes?.elevation,
+            cssNumber(c.sunBrightnessMin, DEFAULT_SUN_MIN),
+            cssNumber(c.sunBrightnessMax, DEFAULT_SUN_MAX)
+          )
+        : 1;
+      return {
+        prisms,
+        background: bg,
+        ...(sunLevel < 1 ? { brightness: sunLevel } : {}),
+        ...(image && imageOpacity > 0
+          ? {
+              floorImage: {
+                href: image.href,
+                width: c.width,
+                height: c.height,
+                fit: active.imageFit ?? "stretch",
+                opacity: imageOpacity,
+                ...(image.filter ? { invert: true } : {}),
+              },
+            }
+          : {}),
+      };
     } finally {
       probe?.remove();
     }
@@ -2369,7 +2405,7 @@ export class FloorplanCard extends LitElement {
       // would cost more than the draw.
       if (this._webglScene !== this._webglSceneRef) {
         this._webglSceneRef = this._webglScene;
-        const sig = `${this._webglScene.prisms.length}|${this._webglScene.prisms.map((p) => p.color).join(",")}`;
+        const sig = this._webglSceneKey(this._webglScene);
         if (sig !== this._webglSig) {
           this._webglSig = sig;
           this._webgl.setScene(this._webglScene);
@@ -2437,6 +2473,18 @@ export class FloorplanCard extends LitElement {
     }
   }
 
+  /** Everything in a scene that changes pixels, so an identical rebuild is skipped. */
+  private _webglSceneKey(scene: WebglScene): string {
+    const img = scene.floorImage;
+    const prisms = scene.prisms.map((p) =>
+      `${p.corners.map((c) => `${c[0]},${c[1]}`).join(" ")}|${p.z0}|${p.z1}|${p.color}|${p.opacity ?? ""}|${p.glass ? 1 : 0}`
+    ).join(";");
+    const image = img
+      ? `${img.href}|${img.width}x${img.height}|${img.fit ?? ""}|${img.opacity ?? 1}|${img.invert ? 1 : 0}`
+      : "";
+    return `${scene.background}|${scene.brightness ?? 1}|${image}|${prisms}`;
+  }
+
   /** Load the chunk and build the layer. A failure falls back to the SVG view. */
   private async _mountWebgl(
     canvas: HTMLCanvasElement,
@@ -2462,7 +2510,7 @@ export class FloorplanCard extends LitElement {
       }
       this._webgl = mod.createWebglLayer(live, { scene, orbit, viewport });
       this._webglSceneRef = scene;
-      this._webglSig = `${scene.prisms.length}|${scene.prisms.map((p) => p.color).join(",")}`;
+      this._webglSig = this._webglSceneKey(scene);
       this._scheduleReveal();
     } catch (err) {
       // No chunk, no context, or a scene the layer rejected: the SVG view is
@@ -4737,11 +4785,11 @@ export class FloorplanCard extends LitElement {
             aria-label=${focusRooms.length > 1
         ? "Floor plan. Use the arrow keys to move between rooms, Escape to see the whole plan."
         : navigable
-          ? navigates3d
-            ? webgl
-              ? "Floor plan. Plus and minus zoom, drag to turn and tilt, right-drag or use two fingers to move, pinch or use the wheel to zoom, Escape to reset the view."
-              : "Floor plan. Plus and minus zoom, drag to turn, right-drag or use two fingers to move around, Escape to see the whole plan."
-            : "Floor plan. Plus and minus zoom, drag or use two fingers to move around, Escape to see the whole plan."
+          ? webgl
+            ? "Floor plan. Plus and minus zoom, drag to turn and tilt, right-drag or use two fingers to move, pinch or use the wheel to zoom, Escape to reset the view."
+            : navigates3d
+              ? "Floor plan. Plus and minus zoom, drag to turn, right-drag or use two fingers to move around, Escape to see the whole plan."
+              : "Floor plan. Plus and minus zoom, drag or use two fingers to move around, Escape to see the whole plan."
           : nothing}
             @keydown=${focusRooms.length > 1 ? this._onPlanKey : navigable ? this._onZoomKey : nothing}
             @pointerdown=${webgl ? this._onOrbitDown : navigable ? this._onPanDown : nothing}

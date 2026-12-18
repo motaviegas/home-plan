@@ -2612,11 +2612,13 @@ export interface FloorplanCardConfig extends LovelaceCardConfig {
    * zooms, and a flick glides briefly after release (OrbitControls-like) — in
    * a separate chunk fetched only when this is on.
    *
-   * What it draws today: room slabs, walls and furniture (from each symbol's
-   * `model3d`). It does not draw openings, roofs, the floor image, daylight or
-   * `line-art`, and room zoom does not apply (the camera owns the view). If
-   * WebGL2 is missing, or the chunk cannot load, the card falls back to the
-   * SVG view by itself. See `docs/webgl-3d.md`.
+   * What it draws today: room slabs (with room fill opacity), walls,
+   * openings and furniture (from each symbol's `model3d`), plus `wallOpacity`,
+   * translucent glazing, the floor background image and `sunDimming`
+   * brightness. It does not draw roofs, skylights, sunbeams, ambient daylight,
+   * moonlight or `line-art`, and room zoom does not apply (the camera owns the
+   * view). If WebGL2 is missing, or the chunk cannot load, the card falls back
+   * to the SVG view by itself. See `docs/webgl-3d.md`.
    */
   renderer?: "svg" | "webgl";
   /**

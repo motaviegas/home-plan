@@ -22,12 +22,31 @@ export interface WebglPrism {
   color: string;
   /** Glass is drawn in its own transparent pass. */
   glass?: boolean;
+  /** 0–1, default 1. Values below 1 use the transparent pass. */
+  opacity?: number;
+}
+
+/** A floor background image drawn over the slabs and under the walls. */
+export interface WebglFloorImage {
+  href: string;
+  /** Plan canvas size, in canvas units. */
+  width: number;
+  height: number;
+  fit?: "stretch" | "contain" | "cover";
+  /** 0–1, default 1. */
+  opacity?: number;
+  /** Invert the image for dark mode, as the SVG floor image does. */
+  invert?: boolean;
 }
 
 export interface WebglScene {
   prisms: WebglPrism[];
   /** The card's paper colour, so the canvas clears to the same tone. */
   background: string;
+  /** Sun dimming factor (0–1), default 1. Scales the scene lights. */
+  brightness?: number;
+  /** Floor background image, if the floor has one. */
+  floorImage?: WebglFloorImage;
 }
 
 /** An empty scene, for a floor with nothing on it yet. */
@@ -48,7 +67,8 @@ export function segmentPrism(
   z0: number,
   z1: number,
   color: string,
-  glass = false
+  glass = false,
+  opacity?: number
 ): WebglPrism {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -66,6 +86,7 @@ export function segmentPrism(
     z1,
     color,
     ...(glass ? { glass: true } : {}),
+    ...(opacity !== undefined ? { opacity } : {}),
   };
 }
 
@@ -79,7 +100,8 @@ export function boxPrism(
   z0: number,
   z1: number,
   color: string,
-  glass = false
+  glass = false,
+  opacity?: number
 ): WebglPrism {
   const rad = (angle * Math.PI) / 180;
   const cos = Math.cos(rad);
@@ -96,5 +118,6 @@ export function boxPrism(
     z1,
     color,
     ...(glass ? { glass: true } : {}),
+    ...(opacity !== undefined ? { opacity } : {}),
   };
 }
