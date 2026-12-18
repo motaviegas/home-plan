@@ -43,7 +43,9 @@ lights, covers, switches and sensors right where they sit, flat in 2D or raised 
   humidity and a battery its charge. See [Devices](docs/elements.md#devices) (`fill`).
 - **Light** — coloured light from lamps and spots, day/night dimming, sunlight,
   moonlight and ambient daylight, with the sun at its real height on
-  [vertical sections](docs/lighting.md#sunlight-on-a-section).
+  [vertical sections](docs/lighting.md#sunlight-on-a-section), and
+  [rendered light layers and overlays](docs/lighting.md#rendered-light-layers)
+  for plans rendered from a 3D model.
 - **Rooms and presence** — zoom into a room, connect it to a Home Assistant area, show
   presence ripples, follow positions reported by distance sensors, and let a person or a
   device [follow the room](docs/configuration.md#follow-a-room) a presence sensor names.
