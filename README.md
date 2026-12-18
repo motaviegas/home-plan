@@ -45,7 +45,8 @@ lights, covers, switches and sensors right where they sit, flat in 2D or raised 
   moonlight and ambient daylight, with the sun at its real height on
   [vertical sections](docs/lighting.md#sunlight-on-a-section).
 - **Rooms and presence** — zoom into a room, connect it to a Home Assistant area, show
-  presence ripples and follow positions reported by distance sensors.
+  presence ripples, follow positions reported by distance sensors, and let a person or a
+  device [follow the room](docs/configuration.md#follow-a-room) a presence sensor names.
 - **Profile pictures** — a person's Home Assistant picture can fill their badge
   (`badgeContent: picture`), clipped to the badge shape. See
   [Profile pictures](docs/elements.md#profile-pictures).
