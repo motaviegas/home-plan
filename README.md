@@ -20,8 +20,9 @@ lights, covers, switches and sensors right where they sit, flat in 2D or raised 
 ## Features
 
 - **Trace what you already have** — load a PDF or a photo of your plan, set its scale,
-  and draw the walls over it. See
-  [Tracing over an existing plan](docs/editor.md#tracing-over-an-existing-plan).
+  and draw the walls over it, or import a scan from an iPhone (Apple RoomPlan JSON). See
+  [Tracing over an existing plan](docs/editor.md#tracing-over-an-existing-plan) and
+  [importing a room scan](docs/editor.md#importing-a-room-scan).
 - **Draw and arrange** — walls, doors snapped into place, windows, furniture, text and
   devices, with undo/redo, copy/paste and position locking. A room edge can be a wall,
   a divider or simply open, and Shift-click joins two adjoining rooms. See
