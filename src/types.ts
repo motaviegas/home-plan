@@ -2106,6 +2106,18 @@ export interface FloorLightLayer {
   intensity?: number;
   /** Colour the light from the entity (`rgb_color`). Default true. */
   tint?: boolean;
+  /**
+   * Let the light pulse gently (a TV changing scenes, a fire): the layer's
+   * opacity wanders between about 65 % and 100 % of its strength. Off with
+   * reduced motion.
+   */
+  flicker?: boolean;
+  /**
+   * Let the light breathe clearly, fading between about a third and full
+   * every 2.4 s: an alert, e.g. a car that is unlocked. Wins over `flicker`.
+   * Off with reduced motion (shown steady).
+   */
+  pulse?: boolean;
 }
 
 /**

@@ -174,3 +174,14 @@ describe("layer range", () => {
     expect(g("unavailable")).toBeUndefined();
   });
 });
+
+describe("flicker", () => {
+  it("marks a flickering layer for the card", () => {
+    const out = lightLayerPaints({ lightLayers: [{ image: "tv.jpg", entity: "media_player.tv", state: ["playing", "idle"], flicker: true }] }, {}, { states: { "media_player.tv": st("idle") } } as never);
+    expect(out).toEqual([{ href: "tv.jpg", gain: [1, 1, 1], flicker: true }]);
+  });
+  it("marks a pulsing layer, and pulse wins over flicker", () => {
+    const out = lightLayerPaints({ lightLayers: [{ image: "red.jpg", entity: "lock.car", state: "unlocked", pulse: true, flicker: true }] }, {}, { states: { "lock.car": st("unlocked") } } as never);
+    expect(out).toEqual([{ href: "red.jpg", gain: [1, 1, 1], pulse: true }]);
+  });
+});

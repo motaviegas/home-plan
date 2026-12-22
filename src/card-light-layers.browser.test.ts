@@ -113,6 +113,34 @@ describe("overlays", () => {
     expect(t.anyOverlay()).toBeNull();
   });
 
+  it("lets an overlay's own light layer flicker, as on the floor", async () => {
+    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const cfg = config();
+    const floors = cfg.floors!;
+    floors[0].overlays![0].lightLayers![0].flicker = true;
+    card.setConfig(cfg);
+    card.hass = hassWith("on", "home");
+    document.body.append(card);
+    await card.updateComplete;
+    const lamp = card.shadowRoot!.querySelector<SVGImageElement>('.fp-overlay image[href="/car_lamp.jpg"]');
+    expect(lamp).not.toBeNull();
+    expect(lamp!.classList.contains("fp-flicker")).toBe(true);
+    expect(getComputedStyle(lamp!).animationName).toBe("fp-flicker");
+  });
+
+  it("lets an overlay's light layer pulse (an alert)", async () => {
+    const card = document.createElement("easy-floorplan-card") as FloorplanCard;
+    const cfg = config();
+    cfg.floors![0].overlays![0].lightLayers![0].pulse = true;
+    card.setConfig(cfg);
+    card.hass = hassWith("on", "home");
+    document.body.append(card);
+    await card.updateComplete;
+    const lamp = card.shadowRoot!.querySelector<SVGImageElement>('.fp-overlay image[href="/car_lamp.jpg"]')!;
+    expect(lamp.classList.contains("fp-pulse")).toBe(true);
+    expect(getComputedStyle(lamp).animationName).toBe("fp-pulse");
+  });
+
   it("forgets the last floor's overlays on a floor without any", async () => {
     const card = document.createElement("easy-floorplan-card") as FloorplanCard;
     const cfg = config();
