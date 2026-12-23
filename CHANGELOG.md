@@ -3,6 +3,29 @@
 All notable changes to Home Plan. This is a user-facing summary; the full diff
 is in the commit history.
 
+## 0.0.25
+
+### Upstream features: light layers, RoomPlan import, pinch, follow
+
+- Rendered light layers and overlays for plans rendered from a 3D model
+  (`floor.lightLayers`, `floor.overlays`): light-only pictures are added over
+  the floor image with `plus-lighter`, driven by an entity (brightness and
+  colour), a sun bearing, sky, moon, a state or a numeric range. Overlays show
+  a cut-out (a car, an open door) while an entity is in a state and carry their
+  own light layers. `flicker` pulses a layer gently and `pulse` makes it breathe
+  for an alert.
+- Editor: Project → Plan → Import scan loads an Apple RoomPlan JSON file
+  (`CapturedRoom` or `CapturedStructure`) and turns its walls, doors, windows
+  and passages into editable elements on the active floor, with a story
+  selector for multi-storey scans, **Replace walls** and one-step Undo.
+- Two-finger pinch zoom and pan on touch screens under `zoomControls`, and a
+  room can zoom on double-tap or hold (`zoomGesture`) without losing device
+  taps.
+- A person or device can follow the room a presence sensor names (`follow`,
+  `follow.at`, `follow.spacing`), gliding between rooms.
+- Brought in from `irori-org/easy-floorplan` (commits of 17–22 December); the
+  card element, docs and tests keep the Home Plan names.
+
 ## 0.0.24
 
 ### WebGL transparency and floor image

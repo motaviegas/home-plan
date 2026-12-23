@@ -428,22 +428,6 @@ export class FloorplanCard extends LitElement {
   /** What the last render drew, handed from render() to updated(). */
   private _overlayFrame: { key: string; shown: boolean }[] = [];
   private _overlayFadeTimer?: ReturnType<typeof setTimeout>;
-  /** Fingers down on the plan (touch only), for the two-finger pinch. */
-  private _touches = new Map<number, { x: number; y: number }>();
-  /** A two-finger pinch in progress: where it started and the view it started from. */
-  private _pinch?: {
-    a: number;
-    b: number;
-    d0: number;
-    m0: { fx: number; fy: number };
-    from: AreaZoomTransform;
-    plan: HTMLElement;
-    left: number;
-    top: number;
-    w: number;
-    h: number;
-    view?: AreaZoomTransform;
-  };
   /** Set as a drag ends, so the click the browser sends after it reaches nothing underneath. */
   private _swallowClick = false;
   private _wheelView?: AreaZoomTransform;
@@ -1592,6 +1576,9 @@ export class FloorplanCard extends LitElement {
     // landed: the pinch starts from the view on screen, not from before it.
     if (drag?.mode === "orbit" && drag.angle !== undefined) this._rotation.jump(drag.angle);
     const from = drag?.view ?? this._shownZoom;
+    // A drag that was already moving the picture is committed: if the pinch
+    // never moves, the card's state must still hold what is on screen.
+    if (drag?.view) this._setViewZoom(drag.view);
     // The single-finger drag is over: this gesture is a pinch now.
     this._endPan();
     this._pinchAnchor = pinchAnchor(from, pairSample(a, b), r.width, r.height);
@@ -1608,6 +1595,9 @@ export class FloorplanCard extends LitElement {
   }
 
   private readonly _onPanMove = (ev: PointerEvent): void => {
+    // Keep every finger's position current, so the first finger of a drag that
+    // becomes a pinch anchors the pair where the fingers really are.
+    if (this._pinchPts.has(ev.pointerId)) this._pinchPts.move(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     // A pinch owns the gesture while it lasts: the fingers drive the view
     // through `pinchFromPoints`, not through the single-pointer drag below.
     if (this._pinchAnchor && this._pinchPts.has(ev.pointerId)) {
@@ -1717,77 +1707,6 @@ export class FloorplanCard extends LitElement {
     }
   };
 
-  /**
-   * Two fingers are down: a pinch (zoom about the fingers, pan with them).
-   * Works from the whole plan too — the plan carries `touch-action: pan-x
-   * pan-y` while zoomControls is on, so one finger still scrolls the page but
-   * the browser leaves two-finger zoom to the card instead of zooming the page.
-   */
-  private _startPinch(plan: HTMLElement): void {
-    // A one-finger drag may already have moved the plan: the wrapper shows its
-    // view, but nothing is committed until the finger lifts. Commit it and
-    // start the pinch from there, or the first pinch move would jump back by
-    // the whole drag (and a pinch that never moves would leave the card's
-    // state behind what is on screen).
-    const dragged = this._pan?.dragging ? this._pan.view : undefined;
-    if (this._pan) this._endPan();
-    if (dragged) this._setViewZoom(dragged);
-    const [[a, pa], [b, pb]] = [...this._touches.entries()];
-    const r = plan.getBoundingClientRect();
-    const d0 = Math.hypot(pb.x - pa.x, pb.y - pa.y);
-    if (!(r.width > 0 && r.height > 0) || !(d0 > 0)) return;
-    this._pinch = {
-      a, b, d0, from: dragged ?? this._shownZoom, plan, left: r.left, top: r.top, w: r.width, h: r.height,
-      m0: { fx: ((pa.x + pb.x) / 2 - r.left) / r.width, fy: ((pa.y + pb.y) / 2 - r.top) / r.height },
-    };
-    this._panning = true;
-    for (const id of [a, b]) {
-      try {
-        plan.setPointerCapture(id);
-      } catch {
-        // Already released: the pinch ends on its pointerup anyway.
-      }
-    }
-  }
-
-  private _movePinch(): void {
-    const k = this._pinch;
-    const pa = k && this._touches.get(k.a);
-    const pb = k && this._touches.get(k.b);
-    if (!k || !pa || !pb) return;
-    k.view = pinchView(
-      k.from,
-      k.d0,
-      Math.hypot(pb.x - pa.x, pb.y - pa.y),
-      k.m0,
-      { fx: ((pa.x + pb.x) / 2 - k.left) / k.w, fy: ((pa.y + pb.y) / 2 - k.top) / k.h }
-    );
-    // Same once-a-frame write as a drag; committed when a finger lifts.
-    this._panFrame ??= requestAnimationFrame(() => {
-      this._panFrame = undefined;
-      const v = this._pinch?.view;
-      const wrap = this._pinch?.plan.querySelector<HTMLElement>(":scope > .plan-zoom");
-      if (v && wrap) wrap.style.transform = `translate(${v.txPercent}%, ${v.tyPercent}%) scale(${v.scale})`;
-    });
-  }
-
-  private _endPinch(swallowClick: boolean): void {
-    const k = this._pinch;
-    this._pinch = undefined;
-    if (this._panFrame !== undefined) cancelAnimationFrame(this._panFrame);
-    this._panFrame = undefined;
-    this._panning = false;
-    if (k?.view) {
-      const wrap = k.plan.querySelector<HTMLElement>(":scope > .plan-zoom");
-      const v = k.view;
-      if (wrap) wrap.style.transform = `translate(${v.txPercent}%, ${v.tyPercent}%) scale(${v.scale})`;
-      this._setViewZoom(v);
-    }
-    if (swallowClick) {
-      this._swallowClick = true;
-      setTimeout(() => (this._swallowClick = false), 0);
-    }
-  }
 
   private _endPan(): void {
     if (this._panFrame !== undefined) cancelAnimationFrame(this._panFrame);
@@ -1988,8 +1907,6 @@ export class FloorplanCard extends LitElement {
     this._unsubscribeMotion = undefined;
     this._stopFocusTimer();
     this._endPan();
-    this._pinch = undefined;
-    this._touches.clear();
     if (this._wheelFrame !== undefined) cancelAnimationFrame(this._wheelFrame);
     this._wheelFrame = undefined;
     this._wheelView = undefined;

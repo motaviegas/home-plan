@@ -53,10 +53,10 @@ async function mountEditor(floors?: Floor[]) {
   const host = document.createElement("div");
   host.style.width = "1000px";
   document.body.appendChild(host);
-  const ed = document.createElement("easy-floorplan-card-editor") as FloorplanCardEditor;
+  const ed = document.createElement("home-plan-card-editor") as FloorplanCardEditor;
   ed.hass = { states: {}, entities: {} } as unknown as FloorplanCardEditor["hass"];
   ed.setConfig({
-    type: "custom:easy-floorplan-card",
+    type: "custom:home-plan-card",
     width: 1000,
     height: 600,
     grid: 20,
@@ -98,9 +98,12 @@ async function mountEditor(floors?: Floor[]) {
     input.files = transfer.files;
     input.dispatchEvent(new Event("change", { bubbles: true }));
     await ed.updateComplete;
-    // Wait for File.text() promise and re-render.
-    await new Promise((r) => setTimeout(r, 20));
-    await ed.updateComplete;
+    // Wait for File.text() promise and re-render (poll so a slow frame does not flake).
+    for (let i = 0; i < 50; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      await ed.updateComplete;
+      if (ed.shadowRoot!.querySelector(".scan-status, .trace-error, .scan-story")) break;
+    }
   }
 
   return { ed, root, emitted, openPlanTab, uploadJson };
